@@ -87,27 +87,49 @@ func TestBuild_ImportedByNamesImporters(t *testing.T) {
 	}
 }
 
-// TestBuild_SizesByPackage gives the weight of each package after dead code
-// is removed: the program's own package, a package it calls and the runtime
-// are there, and together they are the module minus the license notice.
-func TestBuild_SizesByPackage(t *testing.T) {
+// TestBuild_BytesByPackageAndFile gives the weight of each package and of
+// each Go file after dead code is removed: a function nothing calls adds
+// nothing to its file, and each package's files plus its own key add up to
+// the package.
+func TestBuild_BytesByPackageAndFile(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/size\n\ngo 1.27\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"strconv\"\n\nfunc main() { println(strconv.Itoa(1)) }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"strconv\"\n\nfunc main() { println(strconv.Itoa(used(1))) }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "used.go"), []byte("package main\n\nfunc used(n int) int { return n * 7 }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "dead.go"), []byte("package main\n\nfunc dead(n int) int { return n * 11 }\n"), 0o644)
 	res, err := goesm.Build(goesm.Options{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	total := 0
 	for _, pkg := range []string{"example.com/size", "strconv", "@goesm/runtime"} {
-		if res.Sizes[pkg] <= 0 {
-			t.Errorf("Sizes[%q] = %d, want > 0 (sizes: %v)", pkg, res.Sizes[pkg], res.Sizes)
+		if res.BytesByPackage[pkg] <= 0 {
+			t.Errorf("BytesByPackage[%q] = %d, want > 0", pkg, res.BytesByPackage[pkg])
 		}
 	}
-	for _, n := range res.Sizes {
+	for _, f := range []string{"example.com/size/main.go", "example.com/size/used.go"} {
+		if res.BytesByFile[f] <= 0 {
+			t.Errorf("BytesByFile[%q] = %d, want > 0 (by file: %v)", f, res.BytesByFile[f], res.BytesByFile)
+		}
+	}
+	if n := res.BytesByFile["example.com/size/dead.go"]; n != 0 {
+		t.Errorf("BytesByFile[dead.go] = %d, want 0: nothing calls it", n)
+	}
+	for pkg, want := range res.BytesByPackage {
+		got := 0
+		for k, n := range res.BytesByFile {
+			if k == pkg || strings.HasPrefix(k, pkg+"/") && strings.HasSuffix(k, ".go") && !strings.Contains(k[len(pkg)+1:], "/") {
+				got += n
+			}
+		}
+		if got != want {
+			t.Errorf("%s: files add up to %d, package is %d", pkg, got, want)
+		}
+	}
+	total := 0
+	for _, n := range res.BytesByPackage {
 		total += n
 	}
 	if total > len(res.JS) || total < len(res.JS)/2 {
-		t.Errorf("sizes add up to %d, module is %d bytes", total, len(res.JS))
+		t.Errorf("packages add up to %d, module is %d bytes", total, len(res.JS))
 	}
 }

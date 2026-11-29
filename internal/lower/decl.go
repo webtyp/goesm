@@ -295,7 +295,11 @@ func (pe *pkgEmitter) methodFuncName(fn *types.Func) string {
 func (pe *pkgEmitter) emitStructClass(name string, s *types.Struct, named *types.Named, generic bool) {
 	w := newWriter(pe.tab)
 	tp := tpScope{}
-	w.ln("class %s {", name)
+	mark := ""
+	if named != nil {
+		mark = pe.tab.mark(named.Obj().Pos()) // the class counts in the file that declares the type
+	}
+	w.ln("%sclass %s {", mark, name)
 	w.indent++
 	var params, assigns, clones, sets []string
 	for i := 0; i < s.NumFields(); i++ {
@@ -385,7 +389,7 @@ func (pe *pkgEmitter) emitStructClass(name string, s *types.Struct, named *types
 		if b := pe.boxOf(named); b != nil && b.flat {
 			// The flat box (box.go): $rt.setBox makes it a subclass of the
 			// struct class, with t and v on its prototype.
-			w.ln("class %s {", b.name)
+			w.ln("%sclass %s {", mark, b.name)
 			w.indent++
 			w.ln("constructor(%s) { %s }", strings.Join(params, ", "), strings.Join(assigns, " "))
 			var moves []string

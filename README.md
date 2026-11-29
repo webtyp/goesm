@@ -15,7 +15,8 @@ res, err := goesm.Build(goesm.Options{Dir: "web/browser", ShortNames: true})
 // res.JS          one ES module, not minified; starts with the license notice in /*! */
 // res.Warnings    standard library functions the program may call that goesm cannot lower yet (they panic)
 // res.ImportedBy  package → packages that import it: who brings encoding/json, net, … into the module
-// res.Sizes       package → bytes it keeps after dead code is removed ("@goesm/runtime" for the runtime)
+// res.BytesByPackage  package → bytes it keeps after dead code is removed ("@goesm/runtime" for the runtime)
+// res.BytesByFile     "<package>/<file>.go" → bytes that Go file keeps; code no file produced stays under "<package>"
 ```
 
 Minifying is the caller's job: `sitec.BuildBrowserModule` and `sitec.BuildESModule` minify with `webtyp.com/minify` and refuse `encoding/json` (and, for the page, server-only packages) using `ImportedBy`.
@@ -50,7 +51,7 @@ Not like native Go (details in [ARCHITECTURE.md §11](ARCHITECTURE.md#11-impleme
 
 ```text
 Go package ─► loader (go/packages, go/types) ─► lower (Go → JS per package, blocking analysis)
-          ─► link (one module, dead code removed by references) ─► Result{JS, Warnings, ImportedBy, Sizes}
+          ─► link (one module, dead code removed by references) ─► Result{JS, Warnings, ImportedBy, BytesByPackage, BytesByFile}
 ```
 
 The diagram with each step is [docs/diagrams/BUILD_FLOW.md](docs/diagrams/BUILD_FLOW.md); the design, value representation and runtime are in [ARCHITECTURE.md](ARCHITECTURE.md).

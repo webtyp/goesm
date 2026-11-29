@@ -157,9 +157,13 @@ type Linked struct {
 	// ImportedBy maps each package the program imports, directly or not, to
 	// the packages that import it, sorted.
 	ImportedBy map[string][]string
-	// Sizes is what each package keeps after dead code is removed, in bytes
-	// of unminified output, by import path; the runtime is "@goesm/runtime".
-	Sizes map[string]int
+	// BytesByPackage is what each package keeps after dead code is removed,
+	// in bytes of unminified output, by import path; the runtime is
+	// "@goesm/runtime".
+	BytesByPackage map[string]int
+	// BytesByFile splits BytesByPackage by Go file, "<import path>/<file>.go";
+	// what no Go file produced stays under the import path alone.
+	BytesByFile map[string]int
 }
 
 // Link lowers the package pattern in dir and links it into one ES module.
@@ -181,24 +185,33 @@ func Link(dir string, patterns []string, shortNames bool) (*Linked, error) {
 	if err := WriteJS(jsDir, l.Mods); err != nil {
 		return nil, err
 	}
-	res, err := link.Link(jsDir, jsPath(jsDir, entry), link.Options{ShortNames: shortNames})
+	lineFiles := map[string][]string{}
+	for _, m := range l.Mods {
+		lineFiles[lower.ModuleFile(m.Path)] = m.LineFiles
+	}
+	res, err := link.Link(jsDir, jsPath(jsDir, entry), link.Options{ShortNames: shortNames, LineFiles: lineFiles})
 	if err != nil {
 		return nil, &DiagError{Layer: "link", Lines: []string{err.Error()}}
 	}
 	js := append([]byte("/*!\n"+goesmruntime.Notice+"*/\n"), res.JS...)
-	return &Linked{JS: js, Entry: entry, Warnings: l.Warnings, ImportedBy: importedBy(l.Prog), Sizes: packageSizes(res.Sizes)}, nil
+	return &Linked{JS: js, Entry: entry, Warnings: l.Warnings, ImportedBy: importedBy(l.Prog), BytesByPackage: packageSizes(res.Sizes), BytesByFile: packageSizes(res.BytesByFile)}, nil
 }
 
-// packageSizes turns the linker's sizes by module file (p.js, and the
-// runtime's files below @goesm/runtime/) into sizes by import path.
-func packageSizes(byFile map[string]int) map[string]int {
+// packageSizes turns the linker's keys (module file p.js, the runtime's
+// files below @goesm/runtime/, optionally followed by /<file>.go) into
+// import paths: "p", "p/file.go", "@goesm/runtime".
+func packageSizes(byModule map[string]int) map[string]int {
 	out := map[string]int{}
-	for file, n := range byFile {
-		pkg := strings.TrimSuffix(filepath.ToSlash(file), ".js")
-		if strings.HasPrefix(pkg, runtimePkg+"/") {
-			pkg = runtimePkg
+	for key, n := range byModule {
+		key = filepath.ToSlash(key)
+		if strings.HasPrefix(key, runtimePkg+"/") {
+			key = runtimePkg
+		} else if mod, file, ok := strings.Cut(key, ".js/"); ok {
+			key = mod + "/" + file
+		} else {
+			key = strings.TrimSuffix(key, ".js")
 		}
-		out[pkg] += n
+		out[key] += n
 	}
 	return out
 }

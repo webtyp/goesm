@@ -34,10 +34,15 @@ type Result struct {
 	// the packages that import it, sorted: ImportedBy["encoding/json"] says
 	// who brings encoding/json into the module.
 	ImportedBy map[string][]string
-	// Sizes is what each package keeps in JS, in bytes before minifying, by
-	// import path ("@goesm/runtime" for the runtime): the weight of each
-	// package in the module, after dead code is removed.
-	Sizes map[string]int
+	// BytesByPackage is what each package keeps in JS, in bytes before
+	// minifying, by import path ("@goesm/runtime" for the runtime): the
+	// weight of each package in the module, after dead code is removed.
+	BytesByPackage map[string]int
+	// BytesByFile splits BytesByPackage by Go file, keyed
+	// "<import path>/<file>.go": BytesByFile["example.com/shop/definition_gen.go"]
+	// is what that file keeps. Code no Go file produced (imports, runtime
+	// glue) stays under the import path alone.
+	BytesByFile map[string]int
 }
 
 // Build compiles the main package in opts.Dir. A compile error lists one
@@ -47,5 +52,5 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{JS: ln.JS, Warnings: ln.Warnings, ImportedBy: ln.ImportedBy, Sizes: ln.Sizes}, nil
+	return &Result{JS: ln.JS, Warnings: ln.Warnings, ImportedBy: ln.ImportedBy, BytesByPackage: ln.BytesByPackage, BytesByFile: ln.BytesByFile}, nil
 }

@@ -57,8 +57,13 @@ func relSpecifier(from, to string) string {
 // Module is the lowering result for one Go package.
 type Module struct {
 	Path   string // Go import path
-	JS     string // JavaScript source including an inline source map
+	JS     string // JavaScript source
 	Native bool   // false: nothing to emit (e.g. package unsafe)
+	// LineFiles names, for each line of JS (0-based), the Go file (base
+	// name) of the first position recorded on it, or "" for a line no Go
+	// position reaches (imports, runtime glue). The linker uses it to say
+	// how many bytes each Go file keeps in the module.
+	LineFiles []string
 	// Files are the JS and TS files the module imports for //goesm:import
 	// directives, by absolute path (see JSImportSpecifier).
 	Files []string
@@ -600,11 +605,23 @@ func (pe *pkgEmitter) emit() *Module {
 	}
 
 	return &Module{
-		Path:   pkg.PkgPath,
-		JS:     out.String(),
-		Native: true,
-		Files:  pe.jsFiles,
+		Path:      pkg.PkgPath,
+		JS:        out.String(),
+		Native:    true,
+		Files:     pe.jsFiles,
+		LineFiles: pe.lineFiles(out),
 	}
+}
+
+// lineFiles reads the positions the writer recorded into LineFiles.
+func (pe *pkgEmitter) lineFiles(out *writer) []string {
+	files := make([]string, out.line+1)
+	for _, m := range out.maps {
+		if m.line < len(files) && files[m.line] == "" {
+			files[m.line] = filepath.Base(pe.prog.Fset.PositionFor(m.pos, false).Filename)
+		}
+	}
+	return files
 }
 
 // emitVars declares package variables and runs their initialisers.

@@ -40,6 +40,10 @@ type Result struct {
 	// Sizes is the size, in bytes of unminified output, of what each module
 	// keeps, keyed by its path relative to the root given to Link.
 	Sizes map[string]int
+	// BytesByFile splits Sizes by the source file each kept statement came
+	// from (Options.LineFiles), keyed "<module path>/<file>"; what has no
+	// source file stays under the module path alone.
+	BytesByFile map[string]int
 }
 
 // Options for Link.
@@ -48,13 +52,16 @@ type Options struct {
 	// uses, the most used first, for output that a minifier then shrinks:
 	// a minifier leaves a module's top-level names as they are.
 	ShortNames bool
+	// LineFiles names, for each module (path relative to root), the source
+	// file of each of its lines (0-based; "" for none): lower.Module.LineFiles.
+	LineFiles map[string][]string
 }
 
 // Link links the module at entry (a file below root) and everything it
 // imports. Imports that are not relative paths ("node:path",
 // "cloudflare:sockets") stay imports of the output.
 func Link(root, entry string, opts Options) (*Result, error) {
-	l := &linker{root: root, mods: map[string]*module{}, tokens: map[string]bool{}, short: opts.ShortNames}
+	l := &linker{root: root, mods: map[string]*module{}, tokens: map[string]bool{}, short: opts.ShortNames, lineFiles: opts.LineFiles}
 	e, err := l.load(entry)
 	if err != nil {
 		return nil, err
@@ -76,6 +83,8 @@ type linker struct {
 	nsObj  map[*module]string // modules whose namespace is used as a value → its object
 	extern []*externImport
 	short  bool
+	// lineFiles: Options.LineFiles.
+	lineFiles map[string][]string
 }
 
 type module struct {
@@ -96,6 +105,8 @@ type module struct {
 	static  int                    // static imports of this module by others
 	dynamic int                    // import("...") calls of this module
 	walked  bool
+	declAt  map[string]int // top-level declared name → line of its declaration
+	declOn  map[int]bool   // lines where a top-level declaration starts
 }
 
 // dynImport is an import("...") of a file: the output has the module, and
@@ -131,9 +142,54 @@ type externImport struct {
 type stmt struct {
 	node  js.IStmt
 	decls []string
+	file  string // source file of the statement ("" when none: Options.LineFiles)
 	pure  bool
 	refs  []ref
 	kept  bool
+}
+
+// declRE finds a top-level declaration at the start of a line, as goesm
+// and its runtime write them.
+var declRE = regexp.MustCompile(`(?m)^(?:export )?(?:async )?(?:function\*? |class |const |let |var )([A-Za-z_$][\w$]*)`)
+
+// declLines maps each top-level name declared at the start of a line to
+// that line (0-based).
+func declLines(src []byte) (map[string]int, map[int]bool) {
+	at, on := map[string]int{}, map[int]bool{}
+	line, last := 0, 0
+	for _, loc := range declRE.FindAllSubmatchIndex(src, -1) {
+		line += bytes.Count(src[last:loc[0]], []byte{'\n'})
+		last = loc[0]
+		on[line] = true
+		if name := string(src[loc[2]:loc[3]]); name != "" {
+			if _, ok := at[name]; !ok {
+				at[name] = line
+			}
+		}
+	}
+	return at, on
+}
+
+// stmtFile is the source file of a statement that declares decls: the first
+// line with a file, from its declaration on, before the next declaration.
+func (l *linker) stmtFile(m *module, decls []string) string {
+	files := l.lineFiles[l.rel(m.path)]
+	if files == nil || len(decls) == 0 {
+		return ""
+	}
+	start, ok := m.declAt[decls[0]]
+	if !ok {
+		return ""
+	}
+	for i := start; i < len(files); i++ {
+		if files[i] != "" {
+			return files[i]
+		}
+		if i > start && m.declOn[i] {
+			break
+		}
+	}
+	return ""
 }
 
 // ref is a name read by a statement: a top-level name of module mod.
@@ -168,6 +224,9 @@ func (l *linker) load(path string) (*module, error) {
 		ns: map[string]*importDecl{}, named: map[string]namedImport{},
 	}
 	l.mods[path] = m
+	if l.lineFiles[l.rel(path)] != nil {
+		m.declAt, m.declOn = declLines(src)
+	}
 	for _, g := range pureRE.FindAllSubmatch(src, -1) {
 		m.pure[string(g[1])] = true
 	}
@@ -583,6 +642,7 @@ func (l *linker) collect(m *module) {
 			continue
 		}
 		s := &stmt{node: node, decls: declNames(node)}
+		s.file = l.stmtFile(m, s.decls)
 		s.pure = l.pureStmt(m, node)
 		v := &refVisitor{l: l, m: m, s: s, seen: map[ref]bool{}}
 		js.Walk(v, node)
@@ -821,7 +881,7 @@ func (l *linker) reach(entry *module) {
 // print writes the kept statements in evaluation order.
 func (l *linker) print(entry *module) (*Result, error) {
 	var out bytes.Buffer
-	res := &Result{Sizes: map[string]int{}}
+	res := &Result{Sizes: map[string]int{}, BytesByFile: map[string]int{}}
 	for _, e := range l.extern {
 		fmt.Fprintf(&out, "import * as %s from %s;\n", e.local, strconv.Quote(e.spec))
 	}
@@ -888,10 +948,19 @@ func (l *linker) print(entry *module) (*Result, error) {
 			obj := l.nsObj[m]
 			fmt.Fprintf(&out, "let %s$p;\nconst %s = () => %s$p ??= (async () => {\n", obj, obj, obj)
 		}
+		rel := l.rel(m.path)
+		kept := 0
 		for _, s := range m.stmts {
 			if s.kept {
+				before := out.Len()
 				s.node.JS(&out)
 				out.WriteByte('\n')
+				key := rel
+				if s.file != "" {
+					key = rel + "/" + s.file
+				}
+				res.BytesByFile[key] += out.Len() - before
+				kept += out.Len() - before
 			}
 		}
 		if obj, ok := l.nsObj[m]; ok {
@@ -904,7 +973,10 @@ func (l *linker) print(entry *module) (*Result, error) {
 			}
 		}
 		if n := out.Len() - start; n > 0 {
-			res.Sizes[l.rel(m.path)] = n
+			res.Sizes[rel] = n
+			if glue := n - kept; glue > 0 { // namespace objects, deferred wrappers
+				res.BytesByFile[rel] += glue
+			}
 		}
 	}
 	code := out.Bytes()

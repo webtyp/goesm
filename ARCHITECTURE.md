@@ -19,7 +19,7 @@ Go semantic lowering                ── internal/lower: one JS module per pac
 link                                ── internal/link: one ES module, dead code removed by references
         │
         ▼
-goesm.Result{JS, Warnings, ImportedBy, Sizes}  ── the caller (sitec) minifies with webtyp.com/minify
+goesm.Result{JS, Warnings, ImportedBy, BytesByPackage, BytesByFile}  ── the caller (sitec) minifies with webtyp.com/minify
 ```
 
 The step-by-step diagram is [docs/diagrams/BUILD_FLOW.md](docs/diagrams/BUILD_FLOW.md).
@@ -29,7 +29,7 @@ The step-by-step diagram is [docs/diagrams/BUILD_FLOW.md](docs/diagrams/BUILD_FL
 | Go toolchain (`go list` / go/packages / go/types) | module and package resolution, go.mod / go.sum / go.work / GOPROXY, build constraints, parsing, type checking, constant folding, init order | — |
 | goesm (`internal/lower`) | mapping Go semantics to JS + runtime calls, type metadata, blocking analysis, reachable methods | parsing, type checking, module resolution |
 | goesm runtime (`runtime/src/*.js`) | Go semantics JS lacks (slices, maps, pointers, interfaces, panic, defer, channels, select, integer wrapping, type descriptors) | typing decisions (go/types settled them at compile time) |
-| linker (`internal/link`) | joining the modules, removing unreachable statements, ES evaluation order, unique short top-level names, per-package sizes | minification (the caller's job) |
+| linker (`internal/link`) | joining the modules, removing unreachable statements, ES evaluation order, unique short top-level names, bytes kept per package and per Go file | minification (the caller's job) |
 
 ## 2. Repository layout
 
@@ -44,7 +44,7 @@ internal/lower/       typed AST → JavaScript lowering
   func.go stmt.go     function bodies and statements (defer, switch, select, range, range-over-func ...)
   expr.go types.go    expressions, conversions, operators, type descriptors / zero values
   reach.go            which functions and interface methods the program reaches
-internal/link/        the linker: one ES module, dead code removed by references, sizes per module
+internal/link/        the linker: one ES module, dead code removed by references, bytes kept per module and per Go file
 internal/build/       pipeline wiring, the module cache, writing the JS modules, Link
 runtime/              the runtime (JavaScript), embedded into the goesm binary
 test/                 end-to-end tests (run in Node.js, golden comparison with native Go)
