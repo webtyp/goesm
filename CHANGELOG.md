@@ -3,6 +3,10 @@
 
 The changes in each goesm version, newest first. From v0.1.0 this is the webtyp fork (`webtyp.com/goesm`); the sections below v0.1.0 are the upstream's history.
 
+## v0.1.3
+
+- `goesm build -why-async '<function>'` prints why a function is lowered to an async function: the chain of calls down to the operation that blocks. The blocking analysis records the cause of each async unit when it marks it.
+
 ## v0.1.2
 
 - `Result.Sizes` is renamed `BytesByPackage` (it did not say of what), and `BytesByFile` splits it by Go file (`"<package>/<file>.go"`): which files of a package survive dead code removal, and how much. Struct classes now carry the position of their type, so they count in the file that declares it.

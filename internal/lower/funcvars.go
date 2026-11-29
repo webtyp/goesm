@@ -7,7 +7,7 @@ import (
 )
 
 // Function variables with known values. A call through a function value is
-// resolved by signature over the whole program (dynSigBlocks), so it may
+// resolved by signature over the whole program (dynSigBlocker), so it may
 // block as soon as any function of that signature does. A variable of
 // function type that can only hold known functions is resolved to those
 // instead: a call of it calls one of them, and blocks only if one of them

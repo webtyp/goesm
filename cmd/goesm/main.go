@@ -1,6 +1,7 @@
 // Command goesm builds Go packages into ES modules.
 //
 //	goesm build [-o dist] [-minify] [-v] ./main
+//	goesm build -why-async '(*example.com/pkg.T).Method' ./main
 //	goesm version
 //
 // Arguments are ordinary Go package patterns resolved by the go command.
@@ -21,6 +22,7 @@ import (
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   goesm build [-o dist] [-minify] [-v] <package>
+  goesm build -why-async <function> <package>
   goesm version`)
 	os.Exit(2)
 }
@@ -36,9 +38,24 @@ func main() {
 		out := fs.String("o", "dist", "output directory")
 		minify := fs.Bool("minify", false, "minify output")
 		verbose := fs.Bool("v", false, "list standard library functions that are not supported yet")
+		whyAsync := fs.String("why-async", "", "print why this function becomes async, call by call down to what blocks, and write nothing; name it as Go prints it: (*example.com/pkg.T).Method")
 		fs.Parse(os.Args[2:])
 		if fs.NArg() == 0 {
 			usage()
+		}
+		if *whyAsync != "" {
+			l, err := build.Lower(cwd, fs.Args())
+			if err != nil {
+				fail(err)
+			}
+			lines, err := l.Prog.WhyAsync(*whyAsync)
+			if err != nil {
+				fail(err)
+			}
+			for _, line := range lines {
+				fmt.Println(line)
+			}
+			return
 		}
 		res, err := build.Build(build.Options{Dir: cwd, Patterns: fs.Args(), OutDir: *out, Minify: *minify})
 		if err != nil {

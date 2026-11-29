@@ -817,14 +817,6 @@ func (p *Program) ifaceHas(fn *types.Func) bool {
 	return false
 }
 
-// paramBlocks reports whether a call through the non-escaping function
-// parameter idx of fn, of signature sig, may block: whether an argument of
-// a static call of fn may, or, when fn is callable dynamically, a function
-// value may.
-func (p *Program) paramBlocks(fn *types.Func, idx int, sig *types.Signature, seen map[paramKey]bool) bool {
-	return p.paramBlocker(fn, idx, sig, seen) != nil
-}
-
 // paramBlocker returns what makes a call through the function parameter
 // idx of fn block (see funcArgBlocker and dynSigBlocker), or nil.
 func (p *Program) paramBlocker(fn *types.Func, idx int, sig *types.Signature, seen map[paramKey]bool) any {

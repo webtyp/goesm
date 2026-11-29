@@ -48,6 +48,10 @@ type Program struct {
 	// *ast.FuncLit) that may block and are therefore lowered to async
 	// functions.
 	async map[any]bool
+	// asyncWhy is the cause (unitBlocker) each unit was found blocking
+	// for, when it was marked; firstWhy keeps the first analysis's for the
+	// units refineBlocking leaves as that analysis decided (whyasync.go).
+	asyncWhy, firstWhy map[any]any
 	// tracked, paramCalls and paramUses are the tracked parameters of
 	// declared functions, the calls through them and their uses; asyncA
 	// the functions that block even when their parameter uses do not, and
@@ -361,6 +365,7 @@ func NewProgram(fset *token.FileSet, pkgs []*packages.Package, std map[*packages
 		std:      std,
 		byTypes:  map[*types.Package]*packages.Package{},
 		async:    map[any]bool{},
+		asyncWhy: map[any]any{},
 		syncOnly: map[any]bool{},
 
 		tracked:    map[*types.Func]map[*types.Var]trackedVar{},
@@ -533,6 +538,7 @@ type unit struct {
 	isMethod bool
 	name     string
 	blocking bool
+	blockPos token.Pos // the first blocking operation of the body (whyasync.go)
 	callees  []any
 	// varFns are the functions the function variables it calls hold
 	// (funcvars.go); one that never runs is never stored either.
@@ -577,7 +583,7 @@ func (p *Program) analyzeBlocking() {
 						// (jsimport.go).
 						if d := funcJSImport(n); d != nil && d.await && !p.std[pkg] {
 							fn := info.Defs[n.Name].(*types.Func)
-							units = append(units, &unit{key: fn, sig: fn.Signature(), name: fn.Name(), blocking: true})
+							units = append(units, &unit{key: fn, sig: fn.Signature(), name: fn.Name(), blocking: true, blockPos: n.Pos()})
 						}
 						return false
 					}
@@ -699,11 +705,13 @@ func (p *Program) refineBlocking() {
 	// so the initializers found without effects by the round before, which
 	// reach used, still have none.
 	async, asyncA := p.async, p.asyncA
+	p.firstWhy = p.asyncWhy
 	for round := 0; ; round++ {
 		if round > 0 {
 			p.reach()
 		}
 		p.async, p.asyncA = map[any]bool{}, map[*types.Func]bool{}
+		p.asyncWhy = map[any]any{}
 		for k, v := range async {
 			if fn, ok := k.(*types.Func); ok && p.leftOutFuncs[fn] {
 				continue // a stub
@@ -752,9 +760,12 @@ func (p *Program) propagateBlocking() {
 	for changed := true; changed; {
 		changed = false
 		for _, u := range p.units {
-			if !p.async[u.key] && p.unitBlocks(u, p.units) {
-				p.async[u.key] = true
-				changed = true
+			if !p.async[u.key] {
+				if c := p.unitBlocker(u, p.units, nil); c != nil {
+					p.async[u.key] = true
+					p.asyncWhy[u.key] = c
+					changed = true
+				}
 			}
 			if fn, ok := u.key.(*types.Func); ok && p.async[fn] && !p.asyncA[fn] && p.paramUses[fn] != nil && p.unitBlocksIn(u, p.units, fn) {
 				p.asyncA[fn] = true
@@ -764,6 +775,7 @@ func (p *Program) propagateBlocking() {
 		for pull, target := range p.linkTargets {
 			if !p.async[pull] && p.async[target] {
 				p.async[pull] = true
+				p.asyncWhy[pull] = target
 				changed = true
 			}
 		}
@@ -1045,41 +1057,51 @@ func (p *Program) unitBlocks(u *unit, units []*unit) bool {
 // (paramsync.go): the calls through assume's tracked parameters, and
 // passing them on, do not block. A nil assume is unitBlocks.
 func (p *Program) unitBlocksIn(u *unit, units []*unit, assume *types.Func) bool {
+	return p.unitBlocker(u, units, assume) != nil
+}
+
+// unitBlocker returns why unit u may block (see unitBlocksIn), or nil: the
+// unit itself for a blocking operation in its body (u.blockPos), the key of
+// a blocking unit it calls (directly, through a function variable or a
+// tracked parameter), the blocking method an interface call may reach, the
+// *ast.SelectorExpr of a waiting Lock method value, or the *ast.CallExpr of
+// a waiting lock. whyasync.go follows these causes down to the operation.
+func (p *Program) unitBlocker(u *unit, units []*unit, assume *types.Func) any {
 	if p.syncOnly[u.key] {
-		return false
+		return nil
 	}
 	if fn, ok := u.key.(*types.Func); ok && p.leftOutFuncs[fn] {
-		return false // a stub
+		return nil // a stub
 	}
 	if u.blocking {
-		return true
+		return u
 	}
 	for _, c := range u.callees {
 		if p.async[c] {
-			return true
+			return c
 		}
 	}
 	for _, c := range u.varFns {
 		if p.async[c] && (p.live == nil || p.live(c)) {
-			return true
+			return c
 		}
 	}
 	for _, s := range u.sites {
 		if p.siteBlocks(s, assume) {
-			return true
+			return s.fn
 		}
 	}
 	dynSigs, ifaceCalls := u.dynSigs, u.ifaceCalls
 	if assume == nil {
 		for _, c := range u.paramFns {
 			if p.async[c] && (p.live == nil || p.live(c)) {
-				return true
+				return c
 			}
 		}
 		for _, d := range u.paramDyn {
 			if p.nonEsc[d.fn][d.idx] {
-				if p.paramBlocks(d.fn, d.idx, d.sig, map[paramKey]bool{}) {
-					return true
+				if b := p.paramBlocker(d.fn, d.idx, d.sig, map[paramKey]bool{}); b != nil {
+					return p.ifaceTarget(b)
 				}
 			} else {
 				dynSigs = append(dynSigs[:len(dynSigs):len(dynSigs)], d.sig)
@@ -1090,27 +1112,32 @@ func (p *Program) unitBlocksIn(u *unit, units []*unit, assume *types.Func) bool 
 		}
 	}
 	for _, s := range dynSigs {
-		if p.dynSigBlocks(s, u, units) {
-			return true
+		if b := p.dynSigBlocker(s, u, units); b != nil {
+			return p.ifaceTarget(b)
 		}
 	}
 	for _, c := range u.lockCalls {
 		if p.waitLocks[c] != nil {
-			return true
+			return c
 		}
 	}
 	for _, c := range ifaceCalls {
-		if p.ifaceCallBlocks(c.recv, c.fn, map[types.Type]bool{}) {
-			return true
+		if m := p.ifaceCallBlocker(c.recv, c.fn, map[types.Type]bool{}); m != nil {
+			return m
 		}
 	}
-	return false
+	return nil
 }
 
-// dynSigBlocks reports whether a call of a function value of signature s,
-// in unit u, may block: whether some function value the program has may.
-func (p *Program) dynSigBlocks(s *types.Signature, u *unit, units []*unit) bool {
-	return p.dynSigBlocker(s, u, units) != nil
+// ifaceTarget is the blocking method behind b when b is a method value of
+// an interface value (an ifaceCall), else b.
+func (p *Program) ifaceTarget(b any) any {
+	if c, ok := b.(ifaceCall); ok {
+		if m := p.ifaceCallBlocker(c.recv, c.fn, map[types.Type]bool{}); m != nil {
+			return m
+		}
+	}
+	return b
 }
 
 // dynSigBlocker returns a blocking function value that a call of a function
@@ -1166,11 +1193,11 @@ func (p *Program) scanUnit(pkg *packages.Package, key any, sig *types.Signature,
 			inGo[n.Call] = true
 		case *ast.SendStmt:
 			if !nowait[n] {
-				u.blocking = true
+				u.blockAt(n.Pos())
 			}
 		case *ast.UnaryExpr:
 			if n.Op == token.ARROW && !nowait[n] {
-				u.blocking = true
+				u.blockAt(n.Pos())
 			}
 		case *ast.SelectStmt:
 			hasDefault := false
@@ -1180,7 +1207,7 @@ func (p *Program) scanUnit(pkg *packages.Package, key any, sig *types.Signature,
 				}
 			}
 			if !hasDefault {
-				u.blocking = true
+				u.blockAt(n.Pos())
 				break
 			}
 			if nowait == nil {
@@ -1199,7 +1226,7 @@ func (p *Program) scanUnit(pkg *packages.Package, key any, sig *types.Signature,
 		case *ast.RangeStmt:
 			switch info.TypeOf(n.X).Underlying().(type) {
 			case *types.Chan:
-				u.blocking = true
+				u.blockAt(n.Pos())
 			case *types.Signature: // range-over-func calls the iterator
 				p.classifyFunc(info, n.X, u)
 			}
@@ -1232,7 +1259,7 @@ func (p *Program) classifyCall(info *types.Info, call *ast.CallExpr, u *unit, is
 		return
 	}
 	if p.waitLocks[call] != nil || p.pullCalls[call] {
-		u.blocking = true
+		u.blockAt(call.Pos())
 		return
 	}
 	if pc := p.paramCalls[call]; pc.fn != nil {

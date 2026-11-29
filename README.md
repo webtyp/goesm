@@ -29,6 +29,12 @@ go run webtyp.com/goesm/cmd/goesm build [-o dist] [-minify] [-v] ./web/browser
 
 `-v` lists the functions that are not supported yet.
 
+`-why-async '<function>'` prints why a function became `async`, call by call down to the operation that blocks, and writes nothing:
+
+```sh
+go run webtyp.com/goesm/cmd/goesm build -why-async '(*webtyp.com/json.jsonReader).String' ./web/browser
+```
+
 ## Requirements
 
 - Go 1.27.4. The loader pins `GOTOOLCHAIN` to the Go goesm was built with, so go/types and the standard library source always match.
