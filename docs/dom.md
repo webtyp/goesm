@@ -97,10 +97,6 @@ goesm compiles `promise.Await` to JavaScript's `await`. The package also builds 
 A call through `syscall/js` costs about 20 to 50 ns more than the same call from JavaScript on Node.js ([js-imports.md](js-imports.md#performance)), which is negligible for event handlers and for building a page. Code that crosses the boundary for each element of a large data set, such as drawing a chart point by point, is faster written in TypeScript and called through `//goesm:import`, which passes a whole slice or struct in one call:
 
 ```go
-//goesm:import "./chart.ts" drawPoints
+//goesm:import "./chart.js" drawPoints
 func drawPoints(canvas js.Value, points []Point)
 ```
-
-## With a UI framework
-
-For an application with many components, a framework keeps the DOM in sync with the state and Go supplies the logic. [gosfc](https://github.com/goesm-dev/gosfc) puts Go in Vue components (`<script setup lang="go">`) and in Astro pages, and React or any other framework imports the goesm output as an ES module ([use-cases.md](use-cases.md)).

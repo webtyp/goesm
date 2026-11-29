@@ -34,6 +34,10 @@ type Result struct {
 	// the packages that import it, sorted: ImportedBy["encoding/json"] says
 	// who brings encoding/json into the module.
 	ImportedBy map[string][]string
+	// Sizes is what each package keeps in JS, in bytes before minifying, by
+	// import path ("@goesm/runtime" for the runtime): the weight of each
+	// package in the module, after dead code is removed.
+	Sizes map[string]int
 }
 
 // Build compiles the main package in opts.Dir. A compile error lists one
@@ -43,5 +47,5 @@ func Build(opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Result{JS: ln.JS, Warnings: ln.Warnings, ImportedBy: ln.ImportedBy}, nil
+	return &Result{JS: ln.JS, Warnings: ln.Warnings, ImportedBy: ln.ImportedBy, Sizes: ln.Sizes}, nil
 }

@@ -5,7 +5,7 @@ goesm keeps Go's semantics, so Go code gives the results it gives natively, also
 
 ## Regular expressions
 
-Go's `regexp` has RE2's syntax: there is no lookahead, lookbehind or backreference, and a pattern that uses one does not compile. goesm already matches a constant pattern that `regexp` accepts with the engine's `RegExp` when that is safe ([use-cases.md](use-cases.md#not-supported-yet)), so such patterns need nothing else. A pattern in JavaScript's syntax is a `jscompat.RegExp`:
+Go's `regexp` has RE2's syntax: there is no lookahead, lookbehind or backreference, and a pattern that uses one does not compile. goesm already matches a constant pattern that `regexp` accepts with the engine's `RegExp` when that is safe ([ARCHITECTURE.md §9](../ARCHITECTURE.md#9-standard-library)), so such patterns need nothing else. A pattern in JavaScript's syntax is a `jscompat.RegExp`:
 
 ```go
 var price = jscompat.MustCompileRegExp(`(?<=¥)(\d+)(?!\d*円)`, "u")

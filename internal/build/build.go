@@ -157,6 +157,9 @@ type Linked struct {
 	// ImportedBy maps each package the program imports, directly or not, to
 	// the packages that import it, sorted.
 	ImportedBy map[string][]string
+	// Sizes is what each package keeps after dead code is removed, in bytes
+	// of unminified output, by import path; the runtime is "@goesm/runtime".
+	Sizes map[string]int
 }
 
 // Link lowers the package pattern in dir and links it into one ES module.
@@ -183,8 +186,25 @@ func Link(dir string, patterns []string, shortNames bool) (*Linked, error) {
 		return nil, &DiagError{Layer: "link", Lines: []string{err.Error()}}
 	}
 	js := append([]byte("/*!\n"+goesmruntime.Notice+"*/\n"), res.JS...)
-	return &Linked{JS: js, Entry: entry, Warnings: l.Warnings, ImportedBy: importedBy(l.Prog)}, nil
+	return &Linked{JS: js, Entry: entry, Warnings: l.Warnings, ImportedBy: importedBy(l.Prog), Sizes: packageSizes(res.Sizes)}, nil
 }
+
+// packageSizes turns the linker's sizes by module file (p.js, and the
+// runtime's files below @goesm/runtime/) into sizes by import path.
+func packageSizes(byFile map[string]int) map[string]int {
+	out := map[string]int{}
+	for file, n := range byFile {
+		pkg := strings.TrimSuffix(filepath.ToSlash(file), ".js")
+		if strings.HasPrefix(pkg, runtimePkg+"/") {
+			pkg = runtimePkg
+		}
+		out[pkg] += n
+	}
+	return out
+}
+
+// runtimePkg is the module directory of the embedded runtime.
+const runtimePkg = "@goesm/runtime"
 
 // importedBy inverts the import graph of the program's packages.
 func importedBy(p *lower.Program) map[string][]string {

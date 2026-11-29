@@ -22,7 +22,7 @@
 
 ## Este repo
 
-- **Qué es:** el compilador de Go a JS de webtyp. Es un fork de `github.com/goesm-dev/goesm` (BSD-3-Clause, `LICENSE` sin cambios) con otro enfoque: no aporta cambios al upstream. El plan vigente está en `docs/PLAN.md`.
+- **Qué es:** el compilador de Go a JS de webtyp. Es un fork de `github.com/goesm-dev/goesm` (BSD-3-Clause, `LICENSE` sin cambios) con otro enfoque: no aporta cambios al upstream. El último plan ejecutado en local es `docs/LAST_PLAN_EXECUTED.md`.
 - **Solo JS estándar:** nada de TypeScript ni de herramientas de npm. La salida es un módulo ES sin minificar; minifica `sitec` con `tdewolff/minify`.
 - **Es tooling de servidor:** la stdlib de Go es legítima aquí. No la cambies por `webtyp/fmt`, `webtyp/time` ni ningún reemplazo de navegador.
 - **`runtime/src/` y `promise/`, `jscompat/` son JS que corre en el navegador:** se escriben a mano y se prueban ejecutando programas en `node` (`test/programs_test.go`).

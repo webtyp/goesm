@@ -86,3 +86,28 @@ func TestBuild_ImportedByNamesImporters(t *testing.T) {
 		t.Errorf(`ImportedBy["strconv"] = %v, want it to include example.com/imp`, by)
 	}
 }
+
+// TestBuild_SizesByPackage gives the weight of each package after dead code
+// is removed: the program's own package, a package it calls and the runtime
+// are there, and together they are the module minus the license notice.
+func TestBuild_SizesByPackage(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/size\n\ngo 1.27\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nimport \"strconv\"\n\nfunc main() { println(strconv.Itoa(1)) }\n"), 0o644)
+	res, err := goesm.Build(goesm.Options{Dir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, pkg := range []string{"example.com/size", "strconv", "@goesm/runtime"} {
+		if res.Sizes[pkg] <= 0 {
+			t.Errorf("Sizes[%q] = %d, want > 0 (sizes: %v)", pkg, res.Sizes[pkg], res.Sizes)
+		}
+	}
+	for _, n := range res.Sizes {
+		total += n
+	}
+	if total > len(res.JS) || total < len(res.JS)/2 {
+		t.Errorf("sizes add up to %d, module is %d bytes", total, len(res.JS))
+	}
+}

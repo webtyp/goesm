@@ -157,7 +157,9 @@ Ninguna etapa puede empeorar el gzip en más de un 3 % sin anotarlo y justificar
 - Los tests de conformidad pasan ejecutando la salida en `node`.
 - Se anota el tamaño de `mjosefa-cms` sin minificar y después de `tdewolff` (`minify.New()` con `js.Minify`). Si el gzip después de `tdewolff` supera al de la etapa 3 con esbuild, se anota la diferencia y el dueño decide antes de seguir.
 
-### Etapa 5 — documentación
+### Etapa 5 — documentación ✅ 2026-11-29
+
+> **Resultado:** README nuevo (uso como librería y CLI, qué compila, cómo funciona), `docs/diagrams/BUILD_FLOW.md`, ARCHITECTURE sin TS/esbuild/split/source maps/overlay/toolexec/`encoding/json` propio, `js-imports`/`js-exports`/`dom`/`CONTRIBUTING` corregidos, CI sin npm ni otelc. Borrados `docs/use-cases.md`, `docs/gopherjs-comparison.md`, `docs/example-output.md`, `docs/releasing.md`, los workflows de release y su script, `runtime/package.json`, `goesm.txt`. En vez de `reach.txt`, `Result.Sizes` (paquete → bytes). Las cifras del benchmark se quitaron del README (eran del upstream con esbuild).
 
 - `README.md`, `docs/ARCHITECTURE.md` y `docs/diagrams/BUILD_FLOW.md` siguen las plantillas de **documentation**. El flujo es:
 

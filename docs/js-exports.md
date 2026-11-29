@@ -17,7 +17,7 @@ func Parse(s string) (Item, error) { ... }
 ```
 
 ```ts
-import { Label, Parse, Total } from "./goesm-ts/example.com/app/shop.ts";
+import { Label, Parse, Total } from "./dist/shop.js";
 
 Total([{ name: "りんご", price: 120 }, { name: "パン", price: 250 }]); // 370
 Label({ name: "みかん", price: 80 });                              // a JS string
@@ -28,9 +28,9 @@ try {
 }
 ```
 
-The package you build is the one named on the command line, such as `./shop` in `goesm emit-ts ./shop` or `goesm build ./shop`, and the one a `go:` import of gosfc names. Import its module. The modules of the packages it imports are part of the tree too, but they export their functions with Go's own representation of values, for the generated modules that import them.
+The package you build is the one passed to `goesm.Build` (or named on the command line, `goesm build ./shop`). Its exported functions are the exports of the module; the packages it imports are linked in and export nothing.
 
-One program can start from several packages: `goesm emit-ts ./cart ./checkout` (or `goesm build -split`) makes each of them a package you build, with the JS calling ABI above, and lowers the packages they share once. Their modules then share those packages' state, as Go code of one binary does; gosfc builds the components of an app this way.
+A build starts from one package.
 
 ## Conversions
 
@@ -59,7 +59,7 @@ One program can start from several packages: `goesm emit-ts ./cart ./checkout` (
 
 Values are copied: an array or object changed on one side does not change the other. A Go value JavaScript received is also accepted where its type is expected: a struct value of the package's classes is copied, a slice or a map is taken as it is.
 
-Numbers are not checked: a fraction passed for an `int` reaches Go as it is, so pass integers. TypeScript types both as `number`.
+Numbers are not checked: a fraction passed for an `int` reaches Go as it is, so pass integers.
 
 ## Handles
 
@@ -108,22 +108,8 @@ A panic that reaches JavaScript is thrown as an `Error` whose `name` is `"GoPani
 
 A Go function that blocks, for example on a channel, a mutex, `time.Sleep` or a JavaScript Promise imported with `await`, returns a Promise of its converted result, and its error result rejects the Promise. A function JavaScript passes to Go is called synchronously, and its result is used as it is returned.
 
-A function also blocks when it calls one that does, and a call of an interface method or of a function value blocks when one of the functions it may call in the program does. `goesm emit-ts -blocking` writes why, next to each built package's module: `<package>.blocking.json` lists the package's functions and function literals that block, each with the chain of calls from its own body down to the operation that waits. Each step has the position of the call or operation and says what it calls; at a call of an interface method or a function value, it names a method or a function that blocks among those the call may reach:
+A function also blocks when it calls one that does, and a call of an interface method or of a function value blocks when one of the functions it may call in the program does.
 
-```json
-[
-  {
-    "name": "main.Load",
-    "file": "/src/app/main.go", "line": 12, "column": 6,
-    "steps": [
-      { "file": "/src/app/main.go", "line": 13, "column": 9, "what": "calls the method Read of io.Reader, which may be (*main.pipe).Read" },
-      { "file": "/src/app/main.go", "line": 30, "column": 9, "what": "receives from a channel" }
-    ]
-  }
-]
-```
-
-A function literal has an empty `name` and the position of its `func`. Positions follow `//line` directives, as diagnostics do, so a tool that generates Go from another file (gosfc) can show the chain in that file.
 
 ## Servers on the edge
 
@@ -134,25 +120,11 @@ func Handler() http.Handler { ... }
 ```
 
 ```ts
-import { Handler } from "./goesm-ts/example.com/app/api.ts";
+import { Handler } from "./dist/api.js";
 export default { fetch: Handler() };
 ```
 
-## TypeScript
-
-The exports are typed with the JavaScript types of the table: `Total(items: Array<{ name?: string; price?: number }> | null): number`, a handle with its class, a blocking function with a Promise. TypeScript reports a call with a wrong argument type.
-
-`goesm emit-ts -dts` also writes a declaration file of the exports next to each module, such as `goesm-ts/example.com/app/shop.d.ts` for `shop.ts`. It declares the exported functions with their Go parameter names and the classes of the handles with their methods, and imports no other file, so tools that do not read the generated modules, such as gosfc's `go:` imports, can use it:
-
-```ts
-export class Cart {
-  private constructor();
-  Add(it: { name?: string; price?: number }): void;
-  Items(): Array<{ name: string; price: number }>;
-}
-export function NewCart(): Cart | null;
-export function Total(items: Array<{ name?: string; price?: number }> | null): number;
-```
+## Names
 
 A result that is a slice or a map is typed without `null`, since a nil one is empty in JavaScript. A field with a `js` tag is named by it: `` ID int `json:"id" js:"ID"` `` is `ID` in JavaScript and `id` in JSON, and `js:"-"` leaves a field out.
 

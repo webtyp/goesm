@@ -1,9 +1,18 @@
 # Changelog
 
 
-The changes in each goesm version, newest first. Every tagged version is a semver prerelease, so `go install webtyp.com/goesm/cmd/goesm@latest` picks the newest one. The notes of each GitHub release are its section here and in [CHANGELOG.ja.md](CHANGELOG.ja.md); [docs/releasing.md](docs/releasing.md) explains how.
+The changes in each goesm version, newest first. From v0.1.0 this is the webtyp fork (`webtyp.com/goesm`); the sections below v0.1.0 are the upstream's history.
 
-## Unreleased
+## v0.1.1
+
+- `Result.Sizes`: the bytes each package keeps after dead code is removed, by import path (`@goesm/runtime` for the runtime).
+- Documentation follows the fork: one ES module, no TypeScript, esbuild, npm resolution, source maps or code splitting. Removed `docs/use-cases.md`, `docs/gopherjs-comparison.md`, `docs/example-output.md`, `docs/releasing.md`, the release workflows and `runtime/package.json`; added `docs/diagrams/BUILD_FLOW.md`.
+
+## v0.1.0
+
+- Fork of goesm-dev/goesm as `webtyp.com/goesm`, used as a library by `sitec` (`goesm.Build`). TypeScript output, esbuild, npm resolution, source maps, `-split` and the TS runtime removed; an own linker removes dead code by references; the module starts with the BSD-3 notice of goesm and Go; `Result.ImportedBy`; goesm's own `encoding/json` removed (the standard library's compiles as it is); Go 1.27.4.
+
+## Upstream, after v0.0.1-beta.9 (not released)
 
 Changes on `main` since v0.0.1-beta.9: [v0.0.1-beta.9...main](https://webtyp.com/goesm/compare/v0.0.1-beta.9...main).
 
