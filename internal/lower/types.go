@@ -18,8 +18,6 @@ func init() {
 		switch this throw true try typeof var void while with yield let static implements interface
 		package private protected public await async eval arguments undefined NaN Infinity of
 		globalThis` +
-		// TypeScript's primitive type names, which a class cannot take.
-		` any bigint boolean never number object string symbol unknown` +
 		// The JS globals generated code and the runtime's inlined helpers
 		// name unqualified (Number(x) converts an int64 to int).
 		` Number BigInt Math Object Array String Symbol Boolean Error TypeError RangeError Promise
@@ -151,9 +149,6 @@ func formatFloat(f float64) string {
 type tpScope struct {
 	names  map[*types.TypeParam]string
 	inline bool
-	// ts are type parameters declared as TypeScript type parameters of
-	// the enclosing class (they have no dictionary variable).
-	ts map[*types.TypeParam]bool
 }
 
 func (s tpScope) with(tp *types.TypeParam, name string) tpScope {
@@ -162,7 +157,7 @@ func (s tpScope) with(tp *types.TypeParam, name string) tpScope {
 		m[k] = v
 	}
 	m[tp] = name
-	return tpScope{names: m, inline: s.inline, ts: s.ts}
+	return tpScope{names: m, inline: s.inline}
 }
 
 var basicDesc = map[types.BasicKind]string{
@@ -440,7 +435,7 @@ func (pe *pkgEmitter) zeroFn(t types.Type, tp tpScope) string {
 		return pe.typeDesc(tpar, tp) + ".zero"
 	}
 	if b, ok := types.Unalias(t).Underlying().(*types.Basic); ok && b.Kind() == types.Uint8 {
-		return "$rt.zeroByte" // []byte is backed by a Uint8Array (runtime/src/slice.ts)
+		return "$rt.zeroByte" // []byte is backed by a Uint8Array (runtime/src/slice.js)
 	}
 	z := pe.zeroOf(t, tp)
 	if tp.inline || hasTypeParam(t) {
@@ -497,113 +492,6 @@ func (pe *pkgEmitter) copyExpr(s string, t types.Type, tp tpScope) string {
 func zeroLenArray(t types.Type) bool {
 	a, ok := t.Underlying().(*types.Array)
 	return ok && a.Len() == 0
-}
-
-// tsType renders a TypeScript annotation. Annotations document the IR for
-// readers and debuggers; they are erased by esbuild and never checked.
-func (pe *pkgEmitter) tsType(t types.Type, tp tpScope) string {
-	return pe.tsTypeIn(t, tp, nil)
-}
-
-// tsTypeIn renders t; in holds the named types being rendered, so a type
-// defined in terms of itself (type S []S) is any at the recursion.
-func (pe *pkgEmitter) tsTypeIn(t types.Type, tp tpScope, in map[string]bool) string {
-	t = types.Unalias(t)
-	if n, ok := t.(*types.Named); ok {
-		if _, isStruct := n.Underlying().(*types.Struct); !isStruct {
-			key := types.TypeString(n, nil)
-			if in[key] {
-				return "any"
-			}
-			m := map[string]bool{key: true}
-			for k := range in {
-				m[k] = true
-			}
-			in = m
-		}
-	}
-	switch u := t.(type) {
-	case *types.TypeParam:
-		// Under erasure a type parameter is typed by what its constraint
-		// allows: its core type, number or string for a numeric or string
-		// union, else the TypeScript type parameter declared with the same
-		// name (any outside its function or class, e.g. in a local type).
-		if c := tsConstraint(pe, u, tp); c != "" {
-			return c
-		}
-		if _, ok := tp.names[u]; ok || tp.ts[u] {
-			return jsName(u.Obj().Name())
-		}
-		return "any"
-	case *types.Named:
-		if _, ok := u.Underlying().(*types.Struct); ok && u.TypeArgs().Len() == 0 {
-			return pe.structClass(u)
-		}
-	}
-	switch u := t.Underlying().(type) {
-	case *types.Basic:
-		switch {
-		case u.Info()&types.IsBoolean != 0:
-			return "boolean"
-		case u.Info()&types.IsString != 0:
-			return "string"
-		case u.Info()&types.IsComplex != 0:
-			return "$rt.Complex"
-		case isBigKind(u):
-			return "bigint"
-		case u.Info()&types.IsNumeric != 0:
-			return "number"
-		}
-	case *types.Slice:
-		return "$rt.S<" + pe.tsTypeIn(u.Elem(), tp, in) + ">"
-	case *types.Map:
-		return "$rt.M<" + pe.tsTypeIn(u.Key(), tp, in) + ", " + pe.tsTypeIn(u.Elem(), tp, in) + ">"
-	case *types.Chan:
-		return "$rt.Chan<" + pe.tsTypeIn(u.Elem(), tp, in) + "> | null"
-	case *types.Interface:
-		return "$rt.Iface | null"
-	case *types.Array:
-		return pe.tsTypeIn(u.Elem(), tp, in) + "[]"
-	}
-	return "any"
-}
-
-// tsConstraint is the TypeScript type of values of type parameter p: its
-// core type, or number / string for a union of only numeric / only string
-// types; "" if there is none.
-func tsConstraint(pe *pkgEmitter, p *types.TypeParam, tp tpScope) string {
-	if c := under(p); c != p.Underlying() {
-		if t := pe.tsType(c, tp); t != "any" {
-			return t
-		}
-		return ""
-	}
-	iface, _ := p.Constraint().Underlying().(*types.Interface)
-	kinds := map[string]bool{}
-	for i := 0; iface != nil && i < iface.NumEmbeddeds(); i++ {
-		var terms []types.Type
-		switch e := iface.EmbeddedType(i).(type) {
-		case *types.Union:
-			for j := 0; j < e.Len(); j++ {
-				terms = append(terms, e.Term(j).Type())
-			}
-		default:
-			terms = append(terms, e)
-		}
-		for _, term := range terms {
-			b, ok := term.Underlying().(*types.Basic)
-			if !ok {
-				return ""
-			}
-			kinds[pe.tsType(b, tp)] = true
-		}
-	}
-	if len(kinds) == 1 && (kinds["number"] || kinds["string"]) {
-		for k := range kinds {
-			return k
-		}
-	}
-	return ""
 }
 
 // isBig reports whether values of t are BigInts: int64 and uint64 (and

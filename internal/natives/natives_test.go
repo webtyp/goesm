@@ -1,3 +1,5 @@
+//go:build !wasm
+
 package natives
 
 import (
@@ -7,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	goesmruntime "github.com/goesm-dev/goesm/runtime"
+	goesmruntime "webtyp.com/goesm/runtime"
 )
 
 // Every replacement is one Go file excluded from goesm's own build, and every
@@ -48,7 +50,7 @@ func TestReplacements(t *testing.T) {
 				continue
 			}
 			if name := path + "." + fd.Name.Name; !goesmruntime.HasNative(name) {
-				t.Errorf("%s has no native implementation (%s) in runtime/src/natives.ts", name, goesmruntime.NativeName(name))
+				t.Errorf("%s has no native implementation (%s) in runtime/src/natives.js", name, goesmruntime.NativeName(name))
 			}
 		}
 	}

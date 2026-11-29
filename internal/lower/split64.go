@@ -607,7 +607,7 @@ func (fe *funcEmitter) splitSet(m string, v *types.Var, hi, lo string, g *pairGe
 			fe.w.ln("%s%s;", m, strings.Join(g.pre, ", "))
 			m = ""
 		}
-		fe.w.ln("%slet %s: number = %s, %s: number = %s;", m, vh, hi, vl, lo)
+		fe.w.ln("%slet %s = %s, %s = %s;", m, vh, hi, vl, lo)
 		return
 	}
 	var sets []string

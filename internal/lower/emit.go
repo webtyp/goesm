@@ -6,7 +6,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -15,33 +14,23 @@ import (
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
-
-	"github.com/goesm-dev/goesm/internal/sourcemap"
 )
 
-// Layout of the generated TypeScript: the module of Go package p is the file
-// p + ".ts" below the output root (example.com/app/cart.ts, strings.ts), and
-// the runtime is @goesm/runtime/index.ts (natives: natives.ts) next to them.
-// Modules import each other with relative specifiers ending in .ts, which
-// TypeScript (allowImportingTsExtensions), Vite, Rolldown, esbuild and Bun
-// resolve without configuration. A Go import path cannot start with "@", so
-// the runtime never collides with a Go package.
+// Layout of the generated JavaScript: the module of Go package p is the file
+// p + ".js" below the output root (example.com/app/cart.js, strings.js), and
+// the runtime is @goesm/runtime/index.js (natives: natives.js) next to them.
+// Modules import each other with relative specifiers ending in .js. A Go
+// import path cannot start with "@", so the runtime never collides with a Go
+// package.
 const (
-	RuntimeFile = "@goesm/runtime/index.ts"
-	NativesFile = "@goesm/runtime/natives.ts"
-	ProgramFile = "@goesm/runtime/program.ts"
-	JSABIFile   = "@goesm/runtime/jsabi.ts"
+	RuntimeFile = "@goesm/runtime/index.js"
+	NativesFile = "@goesm/runtime/natives.js"
+	ProgramFile = "@goesm/runtime/program.js"
+	JSABIFile   = "@goesm/runtime/jsabi.js"
 )
-
-// NoCheck heads every generated module and runtime file: the code is
-// type-checked by goesm's own tests (TestTSC), and a project's tsconfig
-// (noUnusedLocals, noFallthroughCasesInSwitch, an ES2017 target that has no
-// BigInt literals) or linter should not re-check it. Importers still see the
-// modules' types.
-const NoCheck = "// @ts-nocheck\n/* eslint-disable */\n"
 
 // ModuleFile is the path of the module of a Go package below the root.
-func ModuleFile(importPath string) string { return importPath + ".ts" }
+func ModuleFile(importPath string) string { return importPath + ".js" }
 
 // relSpecifier is the specifier for importing file `to` from the module of
 // Go package `from` (both relative to the output root).
@@ -68,13 +57,8 @@ func relSpecifier(from, to string) string {
 // Module is the lowering result for one Go package.
 type Module struct {
 	Path   string // Go import path
-	TS     string // TypeScript source including an inline source map
-	Map    []byte // generated TS -> .go source map (also inlined in TS)
+	JS     string // JavaScript source including an inline source map
 	Native bool   // false: nothing to emit (e.g. package unsafe)
-	// DTS declares the JS calling ABI of an entry package's module, its
-	// exported functions and handle classes, as a TypeScript declaration
-	// file (goesm emit-ts -dts); "" for other packages.
-	DTS string
 	// Files are the JS and TS files the module imports for //goesm:import
 	// directives, by absolute path (see JSImportSpecifier).
 	Files []string
@@ -139,8 +123,6 @@ type pkgEmitter struct {
 	withBody                                     map[*types.Func]bool     // the entry package's methods that get wrappers
 	usesJSABI                                    bool                     // an export wrapper uses $jsabi
 	jsMethods                                    []string                 // statements giving classes their JS methods ($jsm)
-	dtsFuncs                                     []string                 // the exported functions' declarations in DTS
-	dts                                          bool                     // jsTS renders types for DTS
 	noCopy                                       map[*types.TypeName]bool // uncopied, once computed
 	ownFields                                    *ownedFields             // fieldOwnership, once computed
 
@@ -180,17 +162,6 @@ type pkgEmitter struct {
 	// split holds the int64 and uint64 locals of the function being
 	// lowered that live in two int32 halves (split64.go).
 	split map[*types.Var]bool
-	// strBytes holds the []byte locals kept as strings, and strMarshal the
-	// json.Marshal calls defining them (see json.go).
-	strBytes   map[*types.Var]bool
-	strMarshal map[*ast.CallExpr]bool
-	// freshIfaces holds the locals of the function being emitted whose
-	// interfaces only json.Unmarshal stores into (see jsonDecodes).
-	freshIfaces map[*types.Var]bool
-	// jsonEncs maps types to their generated JSON encoders, which
-	// jsonFuncs holds (see jsonenc.go).
-	jsonEncs  typeutil.Map
-	jsonFuncs *writer
 
 	inits    []string
 	initObjs []any
@@ -227,7 +198,6 @@ func newPkgEmitter(p *Program, pkg *packages.Package, entry bool) *pkgEmitter {
 		consts:     newWriter(tab),
 		phase2:     newWriter(tab),
 		funcs:      newWriter(tab),
-		jsonFuncs:  newWriter(tab),
 		vars:       newWriter(tab),
 		exportSet:  map[string]bool{},
 		wrappers:   map[string]string{},
@@ -270,8 +240,6 @@ func (pe *pkgEmitter) leftOut(fd *ast.FuncDecl) bool {
 		return true
 	}
 	switch pe.pkg.PkgPath {
-	case "encoding/json":
-		return fd.Recv == nil && pe.prog.jsonLeftOut()["encoding/json."+fd.Name.Name]
 	case "regexp/syntax":
 		return fd.Recv == nil && fd.Name.Name == "unicodeTable" && !pe.prog.UnicodeClasses()
 	case "net/http":
@@ -291,19 +259,13 @@ func (pe *pkgEmitter) leftOut(fd *ast.FuncDecl) bool {
 func (pe *pkgEmitter) emitStdFuncDecl(file *ast.File, fd *ast.FuncDecl) {
 	if pe.leftOut(fd) {
 		fn := pe.info.Defs[fd.Name].(*types.Func)
-		pe.funcs.ln("%sfunction %s(...a: any[]): any { $rt.plainPanic(%s); }", pe.tab.mark(fd.Pos()), pe.funcDeclName(fd, fn), jsString("goesm: "+fn.FullName()+" was left out as never called"))
-		return
-	}
-	if pe.pkg.PkgPath == "encoding/json" && fd.Recv == nil && fd.Name.Name == "jsonV2" {
-		// A constant (JSONv2, json.go).
-		fn := pe.info.Defs[fd.Name].(*types.Func)
-		pe.funcs.ln("%sfunction %s(): boolean { return %v; }", pe.tab.mark(fd.Pos()), pe.funcDeclName(fd, fn), pe.prog.JSONv2())
+		pe.funcs.ln("%sfunction %s(...a) { $rt.plainPanic(%s); }", pe.tab.mark(fd.Pos()), pe.funcDeclName(fd, fn), jsString("goesm: "+fn.FullName()+" was left out as never called"))
 		return
 	}
 	if pe.pkg.PkgPath == "net/http" && fd.Recv == nil && fd.Name.Name == "transportDials" {
 		// A constant (HTTPDialers, httpdial.go).
 		fn := pe.info.Defs[fd.Name].(*types.Func)
-		pe.funcs.ln("%sfunction %s(): boolean { return %v; }", pe.tab.mark(fd.Pos()), pe.funcDeclName(fd, fn), pe.prog.HTTPDialers())
+		pe.funcs.ln("%sfunction %s() { return %v; }", pe.tab.mark(fd.Pos()), pe.funcDeclName(fd, fn), pe.prog.HTTPDialers())
 		return
 	}
 	if pe.pkg.PkgPath == "regexp" && fd.Recv == nil && fd.Name.Name == "jsPattern" {
@@ -315,7 +277,7 @@ func (pe *pkgEmitter) emitStdFuncDecl(file *ast.File, fd *ast.FuncDecl) {
 				exprs = append(exprs, expr)
 			}
 			sort.Strings(exprs)
-			pe.funcs.ln("%sfunction %s(expr: string): string {", pe.tab.mark(fd.Pos()), pe.funcDeclName(fd, fn))
+			pe.funcs.ln("%sfunction %s(expr) {", pe.tab.mark(fd.Pos()), pe.funcDeclName(fd, fn))
 			pe.funcs.ln("  switch (expr) {")
 			for _, expr := range exprs {
 				pe.funcs.ln("  case %s: return %s;", jsString(expr), jsString(pats[expr]))
@@ -348,7 +310,7 @@ func (pe *pkgEmitter) emitStdFuncDecl(file *ast.File, fd *ast.FuncDecl) {
 	if fd.Name.Name == "init" {
 		name = pe.inits[len(pe.inits)-1]
 	}
-	funcs.ln("%sfunction %s(...a: any[]): any { $rt.plainPanic(%s); }", pe.tab.mark(fd.Pos()), name, jsString("goesm: "+fn.FullName()+" is not supported yet"))
+	funcs.ln("%sfunction %s(...a) { $rt.plainPanic(%s); }", pe.tab.mark(fd.Pos()), name, jsString("goesm: "+fn.FullName()+" is not supported yet"))
 }
 
 func (pe *pkgEmitter) errorf(pos token.Pos, format string, args ...any) {
@@ -364,30 +326,6 @@ func (pe *pkgEmitter) export(local, name string) {
 	}
 	pe.exportSet[name] = true
 	pe.exports = append(pe.exports, [2]string{local, name})
-}
-
-// elided reports whether the module leaves out the import of p: package
-// encoding/json, when the runtime does all the module asks of it (all its
-// json.Unmarshal calls decode values the runtime always decodes itself,
-// see jsonCall) and the Go source does not import it for its effects only.
-// The package's initialization changes nothing outside it, so no other
-// code can tell; and without it a program that only decodes JSON leaves
-// out the package, json v2, jsontext and most of reflect and strconv.
-func (pe *pkgEmitter) elided(p *types.Package) bool {
-	if p.Path() != "encoding/json" {
-		return false
-	}
-	if _, used := pe.imports[p]; used {
-		return false
-	}
-	for _, f := range pe.pkg.Syntax {
-		for _, is := range f.Imports {
-			if is.Path.Value == `"encoding/json"` && is.Name != nil && is.Name.Name == "_" {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // importAlias returns the JS namespace name for an imported Go package.
@@ -462,7 +400,7 @@ func (pe *pkgEmitter) emit() *Module {
 	}
 	// Local types are those declared in a block (of a function or a
 	// function literal); they are numbered across the package in source
-	// order like gc's (see generic in runtime/src/types.ts).
+	// order like gc's (see generic in runtime/src/types.js).
 	gen := 0
 	for _, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -603,10 +541,7 @@ func (pe *pkgEmitter) emit() *Module {
 	// Assemble.
 	out := newWriter(pe.tab)
 	out.ln("// Code generated by goesm from Go package %s. DO NOT EDIT.", pkg.PkgPath)
-	out.ln("// Go semantics were checked by go/types and lowered by goesm; any ESM")
-	out.ln("// bundler (or TypeScript-aware runtime) can consume this module.")
-	out.ln("// @ts-nocheck")
-	out.ln("/* eslint-disable */")
+	out.ln("// Go semantics were checked by go/types and lowered by goesm.")
 	out.ln("import * as $rt from %s;", jsString(relSpecifier(pkg.PkgPath, RuntimeFile)))
 	if pe.usesNatives {
 		out.ln("import * as $natives from %s;", jsString(relSpecifier(pkg.PkgPath, NativesFile)))
@@ -624,7 +559,7 @@ func (pe *pkgEmitter) emit() *Module {
 	// bare import is needed because bundlers drop unused TS namespace imports.
 	var deps []string
 	for _, ip := range pkg.Types.Imports() { // after goesm replacements
-		if ip.Path() != "unsafe" && !pe.elided(ip) {
+		if ip.Path() != "unsafe" {
 			deps = append(deps, ip.Path())
 		}
 	}
@@ -644,9 +579,9 @@ func (pe *pkgEmitter) emit() *Module {
 		out.ln("%s", l)
 	}
 	if pe.usesIR {
-		out.ln("let $ir: any;")
+		out.ln("let $ir;")
 	}
-	for _, sec := range []*writer{pe.classes, pe.phase1, pe.consts, pe.phase2, pe.funcs, pe.jsonFuncs, pe.vars} {
+	for _, sec := range []*writer{pe.classes, pe.phase1, pe.consts, pe.phase2, pe.funcs, pe.vars} {
 		if sec == pe.phase2 && pe.definesTypes {
 			out.ln("$rt.flushTypes(); // the defined types' underlying types and methods")
 		}
@@ -664,33 +599,12 @@ func (pe *pkgEmitter) emit() *Module {
 		out.ln("export { %s };", strings.Join(parts, ", "))
 	}
 
-	sm := sourcemap.NewBuilder()
-	for _, m := range out.maps {
-		pos := pe.prog.Fset.Position(m.pos)
-		if pos.Filename == "" || pos.Line < 1 {
-			continue
-		}
-		idx, ok := sm.SourceIndex(pos.Filename)
-		if !ok {
-			content, _ := os.ReadFile(pos.Filename)
-			idx = sm.AddSource(pos.Filename, string(content))
-		}
-		sm.Add(sourcemap.Mapping{GenLine: m.line, GenCol: m.col, Source: idx, SrcLine: pos.Line - 1, SrcCol: sm.UTF16Col(idx, pos.Line, pos.Column)})
-	}
-	file := modFileName(pkg.PkgPath)
-	ts := out.String()
 	return &Module{
 		Path:   pkg.PkgPath,
-		TS:     ts + sm.InlineComment(file),
-		Map:    sm.JSON(file),
+		JS:     out.String(),
 		Native: true,
 		Files:  pe.jsFiles,
-		DTS:    pe.moduleDTS(),
 	}
-}
-
-func modFileName(path string) string {
-	return path[strings.LastIndex(path, "/")+1:] + ".ts"
 }
 
 // emitVars declares package variables and runs their initialisers.
@@ -737,7 +651,7 @@ func (pe *pkgEmitter) emitVars(files []*ast.File) {
 			// internal/cpu's feature sets) is dropped with its types.
 			init = "/* @__PURE__ */ (() => " + init + ")()"
 		}
-		pe.vars.ln("let %s: %s = %s;", local, pe.varTSType(v), init)
+		pe.vars.ln("let %s = %s;", local, init)
 	}
 	for _, name := range scope.Names() {
 		v, ok := scope.Lookup(name).(*types.Var)
@@ -761,7 +675,7 @@ func (pe *pkgEmitter) emitVars(files []*ast.File) {
 				if pe.prog.boxed[v] {
 					rhs = "$rt.cell(" + rhs + ")"
 				}
-				pe.vars.ln("%slet %s: %s = /* @__PURE__ */ (() => %s)();", mark, fe.nameOf(v), pe.varTSType(v), rhs)
+				pe.vars.ln("%slet %s = /* @__PURE__ */ (() => %s)();", mark, fe.nameOf(v), rhs)
 			} else if v.Name() == "_" {
 				if !pe.pureExpr(in.Rhs) { // var _ I = T{}: a compile-time check
 					fe.discard(mark, rhs)
@@ -777,7 +691,7 @@ func (pe *pkgEmitter) emitVars(files []*ast.File) {
 			continue
 		}
 		e, tt, regs := fe.multiSrc(in.Rhs)
-		t := fe.tmp()
+		t := fe.markTuple(fe.tmp())
 		if pure[v] {
 			// var v, _ = f()
 			i := slices.Index(in.Lhs, v)
@@ -785,7 +699,7 @@ func (pe *pkgEmitter) emitVars(files []*ast.File) {
 			if pe.prog.boxed[v] {
 				val = "$rt.cell(" + val + ")"
 			}
-			pe.vars.ln("%slet %s: %s = /* @__PURE__ */ (() => { const %s = %s; return %s; })();", mark, fe.nameOf(v), pe.varTSType(v), t, e, val)
+			pe.vars.ln("%slet %s = /* @__PURE__ */ (() => { const %s = %s; return %s; })();", mark, fe.nameOf(v), t, e, val)
 			continue
 		}
 		pe.vars.ln("%sconst %s = %s;", mark, t, e)
@@ -1045,14 +959,6 @@ func (pe *pkgEmitter) pkgLevel(obj types.Object) bool {
 		return true
 	}
 	return false
-}
-
-func (pe *pkgEmitter) varTSType(v *types.Var) string {
-	t := pe.tsType(v.Type(), tpScope{})
-	if pe.prog.boxed[v] {
-		return "$rt.Cell<" + t + ">"
-	}
-	return t
 }
 
 // constLit renders a Go constant of type t as a JS literal.

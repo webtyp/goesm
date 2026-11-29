@@ -1,7 +1,8 @@
+//go:build integration && !wasm
+
 package test
 
 import (
-	"os"
 	"regexp"
 	"testing"
 )
@@ -79,17 +80,12 @@ func TestAsyncStaysLocal(t *testing.T) {
 		},
 	} {
 		t.Run(c.program, func(t *testing.T) {
-			bundle := buildPkg(t, testdata("programs"), "./"+c.program)
 			read := func(pkgPath string) string {
-				b, err := os.ReadFile(tsEntry(t, bundle, pkgPath))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return string(b)
+				return moduleSource(t, testdata("programs"), "./"+c.program, pkgPath)
 			}
 			check := func(ts, pkg string, names []string, async bool) {
 				for _, n := range names {
-					re := regexp.MustCompile(`(?m)^(async )?function ` + regexp.QuoteMeta(n) + `(?:<[^>]*>)?\(`)
+					re := regexp.MustCompile(`(?m)^(async )?function ` + regexp.QuoteMeta(n) + `\(`)
 					m := re.FindStringSubmatch(ts)
 					switch {
 					case m == nil:

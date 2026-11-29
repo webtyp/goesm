@@ -500,7 +500,7 @@ func (c Func) Release() {
 	// reclaims both.
 }
 
-// Implemented by the runtime (runtime/src/natives.ts).
+// Implemented by the runtime (runtime/src/natives.js).
 
 func nullRef() ref
 func globalRef() ref

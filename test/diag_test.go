@@ -1,3 +1,5 @@
+//go:build integration && !wasm
+
 package test
 
 import (
@@ -5,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goesm-dev/goesm/internal/build"
+	"webtyp.com/goesm/internal/build"
 )
 
 func buildErr(t *testing.T, pattern string) *build.DiagError {

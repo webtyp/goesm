@@ -1,6 +1,6 @@
 package jsimport
 
-//goesm:import "./missing.ts" f
+//goesm:import "./missing.js" f
 func f() int
 
 //goesm:import "./jsimport.go" g

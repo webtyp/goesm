@@ -1,6 +1,5 @@
 # textstats
 
-[日本語](README.ja.md)
 
 Text utilities written against the standard library, which goesm compiles from its Go source: `strings` (FieldsFunc, ToLower, Split, Join, TrimSpace), `strconv.Atoi`, `sort.Slice`, `unicode`, and `errors.Is` / `errors.Join`.
 

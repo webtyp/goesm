@@ -4,7 +4,7 @@
 // lightweight reflection package (used by errors, sort and context). A Type
 // is a @goesm/runtime type descriptor; a Value holds a JS value, or for an
 // addressable Value a pointer to it. The descriptor and value operations
-// are natives (runtime/src/natives.ts); everything else is ordinary Go.
+// are natives (runtime/src/natives.js); everything else is ordinary Go.
 package reflectlite
 
 import "unsafe"
@@ -283,7 +283,7 @@ func Swapper(slice any) func(i, j int) {
 	return swapper(v.typ, v.ptr)
 }
 
-// Natives (runtime/src/natives.ts).
+// Natives (runtime/src/natives.js).
 
 func ifaceType(i any) *rtype
 func ifaceValue(i any) unsafe.Pointer

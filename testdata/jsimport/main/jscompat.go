@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/goesm-dev/goesm/jscompat"
+	"webtyp.com/goesm/jscompat"
 )
 
 // compat calls package jscompat's engine functions.

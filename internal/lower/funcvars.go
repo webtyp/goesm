@@ -302,7 +302,7 @@ func (p *Program) findFuncVars() {
 					switch fn, _ := sel.Obj().(*types.Func); {
 					case sel.Kind() == types.FieldVal:
 						deps[v] = append(deps[v], sel.Obj().(*types.Var).Origin())
-					case fn != nil && !isIface(fn.Signature().Recv().Type()) && !(fn.Pkg() != nil && fn.Pkg().Path() == "sync" && isLock(fn.Name())):
+					case fn != nil && !isIface(fn.Signature().Recv().Type()) && (fn.Pkg() == nil || fn.Pkg().Path() != "sync" || !isLock(fn.Name())):
 						// A method value or expression of a concrete
 						// type calls that method, as classifyFunc
 						// takes a call of it to. The value of a Lock

@@ -124,7 +124,7 @@ func (fe *funcEmitter) seqGenerator(lit *ast.FuncLit, sig *types.Signature) stri
 	if strings.Contains(stripMarks(body), "await") {
 		return ""
 	}
-	return fmt.Sprintf("function* (%s: any): any {\n%s%s}", c.genState, body, strings.Repeat("  ", fe.w.indent))
+	return fmt.Sprintf("function* (%s) {\n%s%s}", c.genState, body, strings.Repeat("  ", fe.w.indent))
 }
 
 // genYieldCall lowers a call of the yield parameter in a generator (see

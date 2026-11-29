@@ -326,7 +326,7 @@ func (fe *funcEmitter) concatFormat(fn *types.Func, format string, args []ast.Ex
 	}
 	conds = append(append(conds, errChecks...), errConds...)
 	if len(conds) > 0 {
-		call := fallback("$rt.sliceLit<$rt.Iface | null>([" + strings.Join(boxes, ", ") + "])")
+		call := fallback("$rt.sliceLit([" + strings.Join(boxes, ", ") + "])")
 		s = strings.Join(conds, " || ") + " ? " + call + " : " + s
 	}
 	if len(sets) > 0 {

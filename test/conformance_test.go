@@ -1,3 +1,5 @@
+//go:build integration && !wasm
+
 package test
 
 import (
@@ -177,7 +179,7 @@ const (
 	statusPass     = "pass"
 	statusFrontend = "fail:frontend" // go list / go/parser / go/types rejected it
 	statusLower    = "fail:goesm"    // goesm lowering diagnostics ("not supported yet")
-	statusBuild    = "fail:build"    // goesm crashed or esbuild rejected its output
+	statusBuild    = "fail:build"    // goesm crashed or the linker rejected its output
 	statusExit     = "fail:exit"     // the ES module panicked or exited non-zero
 	statusOutput   = "fail:output"   // exited normally with the wrong output
 	statusTimeout  = "fail:timeout"

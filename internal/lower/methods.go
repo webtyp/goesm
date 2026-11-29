@@ -53,7 +53,7 @@ func (p *Program) findDynMethods() {
 		}
 	}
 	addIface(types.Universe.Lookup("error").Type().Underlying().(*types.Interface))
-	// The runtime prints a panic value's String() (runtime/src/panic.ts),
+	// The runtime prints a panic value's String() (runtime/src/panic.js),
 	// like the gc runtime's stringer interface.
 	str := types.NewFunc(0, nil, "String", types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(types.NewParam(0, nil, "", types.Typ[types.String])), false))
 	p.ifaceMethods["String"] = append(p.ifaceMethods["String"], ifaceMethod{str, str.Signature(), false})

@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file.
 
 // goesm's patch of slices' sort.go: Sort of integers and strings is the
-// engine's built-in sort (sortBuiltin in runtime/src/natives.ts). Equal
+// engine's built-in sort (sortBuiltin in runtime/src/natives.js). Equal
 // integers or strings cannot be told apart, so any correct sort gives Go's
 // result; floating-point elements (NaN, -0) keep Go's pdqsort.
 package slices

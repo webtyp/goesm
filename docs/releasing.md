@@ -1,6 +1,5 @@
 # Releasing goesm
 
-[日本語](releasing.ja.md)
 
 Releases are cut by pushing a tag. Nothing is published until a tag is pushed.
 
@@ -26,7 +25,7 @@ Mind that semver orders prerelease identifiers numerically only when they are pu
 5. The Go module proxy fetches the version the first time someone asks for it. To make it available right away:
 
    ```sh
-   GOPROXY=https://proxy.golang.org go list -m github.com/goesm-dev/goesm@v0.0.1-beta.1
+   GOPROXY=https://proxy.golang.org go list -m webtyp.com/goesm@v0.0.1-beta.1
    ```
 
 ## Fixing release notes

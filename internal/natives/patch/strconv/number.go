@@ -3,7 +3,7 @@
 // goesm's additions to package strconv's number.go: FormatFloat,
 // AppendFloat and ParseFloat of a float64 on the engine's number
 // formatting and parsing (formatFloat64 and parseFloat64 in
-// runtime/src/fmt.ts). The lowering calls them for the calls that name
+// runtime/src/fmt.js). The lowering calls them for the calls that name
 // bitSize 64 and, for FormatFloat and AppendFloat, a format 'e', 'E',
 // 'f', 'g' or 'G' (internal/lower/strconvcall.go), so a program that
 // converts only such floats leaves out internal/strconv's own conversions

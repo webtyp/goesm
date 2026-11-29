@@ -6,7 +6,7 @@
 
 // goesm's patch of unicode's letter.go: ToUpper and ToLower of a rune
 // beyond ASCII are the engine's toUpperCase and toLowerCase (upperRune and
-// lowerRune in runtime/src/natives.ts), so that a program converting case
+// lowerRune in runtime/src/natives.js), so that a program converting case
 // does not keep CaseRanges, about 10 KB minified. Where the engine maps a
 // rune to several runes (full case mapping), lowerRune and upperRune give
 // Go's simple mapping. A case pair added in a Unicode version newer than the

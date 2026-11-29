@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file.
 
 // goesm's patch of internal/strconv's uscale.go: prescale computes the
-// 128-bit mantissa of 10**p (pow10 in runtime/src/natives.ts) instead of
+// 128-bit mantissa of 10**p (pow10 in runtime/src/natives.js) instead of
 // reading pow10tab.go's table, which would be 40 KB of BigInt literals in
 // every bundle that formats floats.
 package strconv

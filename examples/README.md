@@ -1,6 +1,5 @@
 # goesm examples
 
-[日本語](README.ja.md)
 
 Each directory is an ordinary Go package in the module `example.com/examples`, with an `index.mjs` that imports the ES module goesm builds from it, and the output `index.mjs` prints (`output.txt`; checked by `TestExamples`, under Node and, when installed, Bun).
 

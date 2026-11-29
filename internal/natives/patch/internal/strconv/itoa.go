@@ -7,7 +7,7 @@
 // goesm's patch of internal/strconv's itoa.go: base 10 (also formatBase10,
 // which writes the digits of floats) comes from the
 // engine's number and BigInt formatting (formatDecimal and itoa in
-// runtime/src/natives.ts) instead of formatBase10's arithmetic on uint64,
+// runtime/src/natives.js) instead of formatBase10's arithmetic on uint64,
 // a BigInt under goesm.
 package strconv
 

@@ -110,7 +110,7 @@ func (p *Program) shareArgsOf(info *types.Info, call *ast.CallExpr) uint64 {
 		return 0
 	}
 	p.scanShare(info)
-	if p.shareArgs.deferred[call] {
+	if p.deferred[call] {
 		return 0
 	}
 	sig := fn.Signature()
@@ -161,7 +161,7 @@ func (p *Program) privateValue(info *types.Info, e ast.Expr) bool {
 			if !ok || v.IsField() || v.Pkg() == nil || v.Parent() == v.Pkg().Scope() {
 				return false
 			}
-			return !p.boxed[v] && !p.shareArgs.captured[v]
+			return !p.boxed[v] && !p.captured[v]
 		case *ast.SelectorExpr:
 			if sel, ok := info.Selections[x]; !ok || sel.Kind() != types.FieldVal || sel.Indirect() {
 				return false

@@ -18,7 +18,7 @@ import (
 // compile time, with Go's own regexp/syntax, and the program matches with a
 // RegExp translated from it: the patched regexp.compile looks the pattern
 // up (jsPattern, which the lowering writes) and find runs the RegExp
-// (execJS in runtime/src/natives.ts). When every pattern is, Go's parser
+// (execJS in runtime/src/natives.js). When every pattern is, Go's parser
 // and engines are left out (regexpLeftOut). A program that compiles any
 // other pattern, or matches from a RuneReader or leftmost-longest, keeps
 // them for those, and matches the translated patterns with their RegExps.
@@ -708,10 +708,10 @@ func jsRegexp(b *strings.Builder, re *syntax.Regexp) {
 		case syntax.OpQuest:
 			b.WriteString("?")
 		default:
-			switch {
-			case re.Max == -1:
+			switch re.Max {
+			case -1:
 				fmt.Fprintf(b, "{%d,}", re.Min)
-			case re.Max == re.Min:
+			case re.Min:
 				fmt.Fprintf(b, "{%d}", re.Min)
 			default:
 				fmt.Fprintf(b, "{%d,%d}", re.Min, re.Max)
@@ -801,7 +801,9 @@ func jsSet(b *strings.Builder, set []rune) {
 	if len(bmp) > 0 {
 		pairs = append([]string{class}, pairs...)
 	}
-	b.WriteString("(?:" + strings.Join(pairs, "|") + ")")
+	b.WriteString("(?:")
+	b.WriteString(strings.Join(pairs, "|"))
+	b.WriteString(")")
 }
 
 // utf16Pair returns the surrogate pair of the rune r above U+FFFF.

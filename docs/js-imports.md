@@ -1,6 +1,5 @@
 # Calling JavaScript from Go
 
-[日本語](js-imports.ja.md)
 
 Go code compiled by goesm can call functions and use values of any ES module: a TypeScript or JavaScript file of your project, a package from `node_modules`, or a Vue component through [gosfc](https://github.com/goesm-dev/gosfc). The Go side declares what it imports, with the Go types it uses, and goesm converts the values at the boundary.
 

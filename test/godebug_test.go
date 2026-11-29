@@ -1,3 +1,5 @@
+//go:build integration && !wasm
+
 package test
 
 import (

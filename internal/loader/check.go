@@ -145,7 +145,7 @@ func loadMem(cfg *packages.Config, mem *memOverlay, root, modcache string, patte
 		}
 	}
 	if cycle := importCycle(pkgs); cycle != "" {
-		return nil, fmt.Errorf("import cycle not allowed (after -toolexec rewrites): %s", cycle)
+		return nil, fmt.Errorf("import cycle not allowed (after goesm's standard library patches): %s", cycle)
 	}
 
 	// Type-check, dependencies first.

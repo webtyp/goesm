@@ -1,6 +1,5 @@
 # Contributing to goesm
 
-[日本語](CONTRIBUTING.ja.md)
 
 Thanks for helping. goesm is experimental, so issues that show a Go program behaving differently under goesm than under native Go are as welcome as code.
 

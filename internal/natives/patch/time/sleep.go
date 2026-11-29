@@ -3,7 +3,7 @@
 // goesm's patch of package time (internal/natives.Patch): timers run on the
 // host's timers. The gc runtime implements them in Go (runtime/time.go,
 // reached through linkname declarations); here a timer is armed with
-// armTimer (setTimeout in runtime/src/natives.ts) and its function runs in
+// armTimer (setTimeout in runtime/src/natives.js) and its function runs in
 // a new goroutine when it fires.
 //
 // Timer channels are buffered, as with GODEBUG=asynctimerchan=1; Stop and

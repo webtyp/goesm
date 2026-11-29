@@ -1,8 +1,7 @@
 # Where Go and JavaScript differ
 
-[日本語](go-and-js.ja.md)
 
-goesm keeps Go's semantics, so Go code gives the results it gives natively, also where JavaScript computes something differently. Code ported from JavaScript meets these differences in regular expressions, Unicode normalization, rounding, the last bit of some `math` functions, and string offsets. The package `github.com/goesm-dev/goesm/jscompat` gives Go code JavaScript's behaviour where it is needed. Its functions on strings and numbers are plain Go and build everywhere; the others need a `js` build and call the engine, with goesm through `//goesm:import`, with Go's WebAssembly port through `syscall/js`.
+goesm keeps Go's semantics, so Go code gives the results it gives natively, also where JavaScript computes something differently. Code ported from JavaScript meets these differences in regular expressions, Unicode normalization, rounding, the last bit of some `math` functions, and string offsets. The package `webtyp.com/goesm/jscompat` gives Go code JavaScript's behaviour where it is needed. Its functions on strings and numbers are plain Go and build everywhere; the others need a `js` build and call the engine, with goesm through `//goesm:import`, with Go's WebAssembly port through `syscall/js`.
 
 ## Regular expressions
 

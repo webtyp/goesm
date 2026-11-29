@@ -1,6 +1,5 @@
 # Concurrency and memory safety
 
-[日本語](concurrency.ja.md)
 
 goesm runs goroutines as Go does with `GOMAXPROCS=1`, without preemption. Code that is correct in Go is correct under goesm. The differences are that goroutines never run in parallel, that a goroutine which never waits keeps the others from running, and that code with data races may happen to work. Memory safety is the same as Go's, and `unsafe` reaches less than it does natively.
 

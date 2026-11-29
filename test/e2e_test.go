@@ -1,5 +1,7 @@
+//go:build integration && !wasm
+
 // Package test holds goesm's end-to-end tests. Every test builds real Go
-// packages through the full pipeline (go/packages -> lowering -> esbuild) and
+// packages through the full pipeline (go/packages -> lowering -> link) and
 // executes the resulting ES modules in Node.js, and the emitted TypeScript
 // as is in Bun. Nothing is judged by looking at generated TypeScript.
 package test
@@ -19,7 +21,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/goesm-dev/goesm/internal/build"
+	"webtyp.com/goesm/internal/build"
 )
 
 func requireNode(t *testing.T) {
@@ -38,7 +40,7 @@ func testdata(parts ...string) string {
 func buildPkg(t *testing.T, moduleDir, pattern string) string {
 	t.Helper()
 	out := t.TempDir()
-	res, err := build.Build(build.Options{Dir: moduleDir, Patterns: []string{pattern}, OutDir: out, TSDir: filepath.Join(out, "ts")})
+	res, err := build.Build(build.Options{Dir: moduleDir, Patterns: []string{pattern}, OutDir: out})
 	if err != nil {
 		t.Fatalf("goesm build %s: %v", pattern, err)
 	}
@@ -76,7 +78,7 @@ func TestJS(t *testing.T) {
 	jsfuncsBlocking := buildPkg(t, testdata("semantics"), "./jsfuncsblocking")
 	jsexport := buildPkg(t, testdata("semantics"), "./jsexport")
 	files, _ := filepath.Glob("js/*.test.mjs")
-	cmd := exec.Command("node", append([]string{"--test", "--enable-source-maps"}, files...)...)
+	cmd := exec.Command("node", append([]string{"--test"}, files...)...)
 	cmd.Env = append(os.Environ(),
 		"GOESM_EXAMPLE="+example,
 		"GOESM_BASICS="+basics,
@@ -122,8 +124,7 @@ func golden(t *testing.T, pkg string, bun bool) {
 	bundle := buildPkg(t, dir, "./"+pkg)
 	runs := []struct{ name, runtime, module string }{{"goesm ESM", "node", bundle}}
 	if bun {
-		// Bun runs the per-package TypeScript as emitted.
-		runs = append(runs, struct{ name, runtime, module string }{"goesm TS (Bun)", "bun", tsEntry(t, bundle, pkgPath)})
+		runs = append(runs, struct{ name, runtime, module string }{"goesm ESM (Bun)", "bun", bundle})
 	}
 	for _, r := range runs {
 		esm := esmResults(t, r.runtime, r.module)
@@ -252,15 +253,21 @@ func hasBun(t *testing.T) bool {
 	return false
 }
 
-// tsEntry returns the emitted TypeScript module of package pkgPath next to
-// a bundle built by buildPkg.
-func tsEntry(t *testing.T, bundle, pkgPath string) string {
+// moduleSource returns the code goesm generates for package pkgPath when it
+// builds pattern in moduleDir, before bundling.
+func moduleSource(t *testing.T, moduleDir, pattern, pkgPath string) string {
 	t.Helper()
-	p := filepath.Join(filepath.Dir(bundle), "ts", filepath.FromSlash(pkgPath)+".ts")
-	if _, err := os.Stat(p); err != nil {
-		t.Fatalf("no TypeScript output for %s: %v", pkgPath, err)
+	l, err := build.Lower(moduleDir, []string{pattern})
+	if err != nil {
+		t.Fatalf("goesm lower %s: %v", pattern, err)
 	}
-	return p
+	for _, m := range l.Mods {
+		if m.Path == pkgPath {
+			return m.JS
+		}
+	}
+	t.Fatalf("no module for %s", pkgPath)
+	return ""
 }
 
 // TestKnownGaps asserts that the documented semantic gaps (ARCHITECTURE.md,
@@ -295,61 +302,4 @@ func decodeJSON(t *testing.T, data []byte) map[string]any {
 		t.Fatalf("decode results: %v\n%s", err, data)
 	}
 	return m
-}
-
-// TestSplitKeepsPackageBoundaries checks the per-package output: each Go
-// package is its own ES module and Go imports are ES module imports.
-func TestSplitKeepsPackageBoundaries(t *testing.T) {
-	requireNode(t)
-	out := t.TempDir()
-	if _, err := build.Build(build.Options{Dir: testdata("example"), Patterns: []string{"./main"}, OutDir: out, Split: true}); err != nil {
-		t.Fatal(err)
-	}
-	mainJS := filepath.Join(out, "example.com", "app", "main.js")
-	src, err := os.ReadFile(mainJS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(src), `from "./mathx.js"`) {
-		t.Errorf("main.js does not import the mathx package module:\n%s", src)
-	}
-	if strings.Contains(string(src), "function Add") {
-		t.Errorf("mathx code was inlined into main.js")
-	}
-	got := runNode(t, "--input-type=module", "-e", `const m = await import(process.argv[1]); console.log(m.Result())`, mainJS)
-	if strings.TrimSpace(string(got)) != "3" {
-		t.Errorf("Result() = %s, want 3", got)
-	}
-}
-
-// TestSourceMapPointsAtGo checks that the final JS source map (composed by
-// esbuild from goesm's TS->Go maps) references the original .go files.
-func TestSourceMapPointsAtGo(t *testing.T) {
-	bundle := buildPkg(t, testdata("example"), "./main")
-	data, err := os.ReadFile(bundle + ".map")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var sm struct {
-		Sources        []string `json:"sources"`
-		SourcesContent []string `json:"sourcesContent"`
-	}
-	if err := json.Unmarshal(data, &sm); err != nil {
-		t.Fatal(err)
-	}
-	var goSources int
-	for i, s := range sm.Sources {
-		if strings.HasSuffix(s, ".go") {
-			goSources++
-			if !strings.Contains(sm.SourcesContent[i], "package ") {
-				t.Errorf("sourcesContent for %s is not Go source", s)
-			}
-		}
-		if strings.Contains(s, "/go/example.com/") && strings.HasSuffix(s, ".ts") {
-			t.Errorf("final map still points at generated TypeScript: %s", s)
-		}
-	}
-	if goSources != 2 {
-		t.Errorf("want mathx.go and main.go in sources, got %v", sm.Sources)
-	}
 }

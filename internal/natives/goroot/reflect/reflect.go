@@ -5,7 +5,7 @@
 // holds a JS value, or for an addressable Value a goesm pointer to it (the
 // object itself for structs and arrays, a Cell or field / element pointer
 // otherwise). The descriptor and value operations that depend on goesm's
-// representation are natives (runtime/src/natives.ts); everything else is
+// representation are natives (runtime/src/natives.js); everything else is
 // ordinary Go, following the standard library's reflect.
 //
 // Not supported: Value.Call and MakeFunc of functions that block, Select,
@@ -600,7 +600,7 @@ func overflowFloat32(x float64) bool {
 }
 
 func toType(t *rtype) Type {
-	if t == nil || !goesmTypeOf {
+	if t == nil {
 		return nil
 	}
 	return t
@@ -608,18 +608,6 @@ func toType(t *rtype) Type {
 
 // TypeOf returns the reflection Type that represents the dynamic type of i.
 func TypeOf(i any) Type { return toType(ifaceType(i)) }
-
-// goesmTypeOf hands the runtime reflect.TypeOf(ptr).Elem(), for the Type
-// fields of the errors of encoding/json it makes in a program without the
-// package (runtime/src/json.ts). It is true. toType and Value.Type, which
-// make the Types a program can have but for the runtime's, and ValueOf,
-// through which a program can read a Type field of such an error, read it,
-// so that the registration runs whenever a program can look at a Type, and
-// a program that only imports reflect leaves it out (registerTypeOf in
-// effFree, internal/lower/effects.go).
-var goesmTypeOf = registerTypeOf(func(ptr any) Type { return typeElem(ifaceType(ptr)) }, (*Type)(nil))
-
-func registerTypeOf(f func(any) Type, typePtr any) bool
 
 // TypeFor returns the Type that represents the type argument T.
 func TypeFor[T any]() Type { return TypeOf((*T)(nil)).Elem() }
@@ -792,7 +780,7 @@ func (e *ValueError) Error() string {
 
 // ValueOf returns a new Value initialized to the concrete value stored in i.
 func ValueOf(i any) Value {
-	if i == nil || !goesmTypeOf {
+	if i == nil {
 		return Value{}
 	}
 	return Value{typ: ifaceType(i), ptr: ifaceValue(i)}
@@ -843,7 +831,7 @@ func (v Value) IsValid() bool { return v.typ != nil }
 
 // Type returns v's type.
 func (v Value) Type() Type {
-	if v.typ == nil || !goesmTypeOf {
+	if v.typ == nil {
 		panic(&ValueError{"reflect.Value.Type", Invalid})
 	}
 	return v.typ
@@ -1949,7 +1937,7 @@ func New(typ Type) Value {
 
 // NewAt returns a Value representing a pointer to a value of the specified
 // type, using p as that pointer. goesm resolves p, which may point into the
-// middle of an aggregate (runtime/src/unsafe.ts), to a pointer to typ.
+// middle of an aggregate (runtime/src/unsafe.js), to a pointer to typ.
 func NewAt(typ Type, p unsafe.Pointer) Value {
 	t := typ.common()
 	return Value{typ: ptrTo(t), ptr: pointerAt(p, t)}
@@ -2420,7 +2408,7 @@ func isValidFieldName(fieldName string) bool {
 
 var _ = isValidFieldName
 
-// Natives (runtime/src/natives.ts).
+// Natives (runtime/src/natives.js).
 
 func ifaceType(i any) *rtype
 func ifaceValue(i any) unsafe.Pointer

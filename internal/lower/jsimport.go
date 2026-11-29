@@ -20,13 +20,13 @@ import (
 // that go vet accepts the package), or a package variable declared without
 // a value, imports an export of an ES module:
 //
-//	//goesm:import "./format.ts" formatPrice
+//	//goesm:import "./format.js" formatPrice
 //	func formatPrice(yen int) string
 //
 //	//goesm:import "chart.js" Chart
 //	var Chart js.Value
 //
-//	//goesm:import "./api.ts" fetchUser await
+//	//goesm:import "./api.js" fetchUser await
 //	func fetchUser(id string) (User, error)
 //
 // The directive names the module as an import specifier would (a relative
@@ -37,7 +37,7 @@ import (
 // Promise settles.
 //
 // Arguments and results are converted at the boundary according to the
-// declared Go types (runtime/src/jsabi.ts); the declaration is the only
+// declared Go types (runtime/src/jsabi.js); the declaration is the only
 // description of the JS function goesm has. A final error result receives
 // an exception or a rejection as an error; without one, they panic.
 
@@ -71,7 +71,7 @@ func jsImportDirective(doc *ast.CommentGroup) (*jsImport, token.Pos, error) {
 func parseJSImport(s string) (*jsImport, error) {
 	q, err := strconv.QuotedPrefix(s)
 	if err != nil {
-		return nil, fmt.Errorf(`//goesm:import needs a quoted module specifier: //goesm:import "./module.ts" name`)
+		return nil, fmt.Errorf(`//goesm:import needs a quoted module specifier: //goesm:import "./module.js" name`)
 	}
 	spec, _ := strconv.Unquote(q)
 	if spec == "" {
@@ -314,8 +314,8 @@ func (pe *pkgEmitter) jsImportDecls() []string {
 			out = append(out, fmt.Sprintf("import * as %s from %s;", m.namespace, spec))
 		}
 		if m.lazy != "" {
-			out = append(out, fmt.Sprintf("let %s$m: Promise<any> | undefined;", m.lazy),
-				fmt.Sprintf("const %s = (): Promise<any> => (%s$m ??= import(%s));", m.lazy, m.lazy, spec))
+			out = append(out, fmt.Sprintf("let %s$m;", m.lazy),
+				fmt.Sprintf("const %s = () => (%s$m ??= import(%s));", m.lazy, m.lazy, spec))
 		}
 	}
 	return out
@@ -496,7 +496,7 @@ func (pe *pkgEmitter) fromJSExpr(t types.Type, x string) string {
 
 // jsErrorDesc is the descriptor of the error type JavaScript exceptions
 // become in this package: js.Error if the package imports syscall/js,
-// otherwise the runtime's own (see jsError in runtime/src/jsabi.ts).
+// otherwise the runtime's own (see jsError in runtime/src/jsabi.js).
 func (pe *pkgEmitter) jsErrorDesc() string {
 	for ip := range pe.direct {
 		if ip.Path() == "syscall/js" {
@@ -550,7 +550,7 @@ func (pe *pkgEmitter) emitJSImportFunc(fd *ast.FuncDecl, fn *types.Func, d *jsIm
 	var ps, args []string
 	for i := 0; i < params.Len(); i++ {
 		p := fmt.Sprintf("a%d", i)
-		ps = append(ps, p+": any")
+		ps = append(ps, p)
 		if sig.Variadic() && i == params.Len()-1 {
 			elem := params.At(i).Type().(*types.Slice).Elem()
 			args = append(args, "...$jsabi.goArgsToJS("+pe.typeDesc(elem, tpScope{})+", "+p+")")
@@ -562,9 +562,9 @@ func (pe *pkgEmitter) emitJSImportFunc(fd *ast.FuncDecl, fn *types.Func, d *jsIm
 	if d.lazy && d.name == "*" {
 		call = f
 	}
-	kw, ret := "", "any"
+	kw := ""
 	if d.await {
-		kw, ret = "async ", "Promise<any>"
+		kw = "async "
 		call = "await " + call
 	}
 	var conv []string
@@ -579,7 +579,7 @@ func (pe *pkgEmitter) emitJSImportFunc(fd *ast.FuncDecl, fn *types.Func, d *jsIm
 	}
 	errT := pe.jsErrorDesc()
 	w := pe.funcs
-	w.ln("%s%sfunction %s(%s): %s {", pe.tab.mark(fd.Pos()), kw, name, strings.Join(ps, ", "), ret)
+	w.ln("%s%sfunction %s(%s) {", pe.tab.mark(fd.Pos()), kw, name, strings.Join(ps, ", "))
 	w.indent++
 	w.ln("let $r;")
 	w.ln("try {")

@@ -1,6 +1,5 @@
 # Use cases
 
-[日本語](use-cases.ja.md)
 
 goesm's support is defined by use case, not by language feature. The policy:
 
@@ -18,7 +17,7 @@ Node.js here also means Bun, and for servers Deno. Files, environment variables,
 | --- | --- | --- | --- |
 | Command-line tool | `flag`, `os` (arguments, environment, exit status, files), `path/filepath` (`WalkDir`, `Glob`), `bufio.Scanner` on standard input, `encoding/csv`, `encoding/json`, `regexp`, `text/template`, `log`, `log/slog` | Supported | `TestUseCaseCLI` (`testdata/usecases/cli`), Node.js and Bun |
 | Command-line tool with cobra | `spf13/cobra` subcommands, flags, help, errors, shell completion | Supported | `TestUseCaseCLI` (`testdata/usecases/cobra`) |
-| Build tool | Markdown with `yuin/goldmark`, `gopkg.in/yaml.v3`, `BurntSushi/toml`, `compress/gzip`, `crypto/sha256`, reading and writing directories | Supported | `TestUseCaseBuildTool` (`testdata/usecases/site`); [goesm.dev](https://github.com/goesm-dev/goesm.dev) builds its own site this way |
+| Build tool | Markdown with `yuin/goldmark`, `gopkg.in/yaml.v3`, `BurntSushi/toml`, `compress/gzip`, `crypto/sha256`, reading and writing directories | Supported | `TestUseCaseBuildTool` (`testdata/usecases/site`); [goesm.dev](https://webtyp.com/goesm.dev) builds its own site this way |
 | Server-side rendering | `html/template` with `embed`, called from the JS framework's server side | Supported | `TestUseCaseBuildTool` (`testdata/usecases/ssr`); Next.js Server Components by hand |
 | HTTP server | `http.ListenAndServe` with a `ServeMux` (method and path patterns), JSON, forms, cookies, redirects, middleware, `context`, Server-Sent Events, graceful `Shutdown` on a signal | Supported | `TestUseCaseServer` (`testdata/usecases/server`), Node.js and Bun; Deno by hand |
 | Connect server | `connectrpc.com/connect` handlers with the Connect, Connect JSON and gRPC-Web protocols, unary and server streaming, errors and headers | Supported | `TestUseCaseServer` (`testdata/usecases/greet`) |

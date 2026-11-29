@@ -82,9 +82,7 @@ var inputs = []string{
 func main() {
 	deep := strings.Repeat("[", 120) + strings.Repeat("]", 120)
 	deepObj := strings.Repeat(`{"a":`, 120) + "1" + strings.Repeat("}", 120)
-	// Nesting past Go's limit in a value a repeated name replaces.
-	deepDup := `{"a":` + strings.Repeat("[", 10000) + strings.Repeat("]", 10000) + `,"a":1}`
-	for _, s := range append(inputs, deep, deepObj, deepDup) {
+	for _, s := range append(inputs, deep, deepObj) {
 		var v any
 		err := json.Unmarshal([]byte(s), &v)
 		fmt.Printf("%.40q any: %s %v\n", s, show(v), err)

@@ -6,7 +6,7 @@
 
 // goesm's patch of internal/strconv's ftoa.go: the decimal digits of a
 // float64 come from the engine's Number formatting (ftoaDigits in
-// runtime/src/natives.ts), which gives the same digits as ftoa64 does on
+// runtime/src/natives.js), which gives the same digits as ftoa64 does on
 // uint64, a BigInt under goesm, many times faster. fmtEFG formats them as
 // before; the Go code still handles what the engine cannot (float32, the
 // 'b' and 'x' formats, zero, NaN, ±Inf, and precisions beyond 100 digits).

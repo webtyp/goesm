@@ -6,7 +6,7 @@
 
 // goesm's patch of strings' strings.go: ToUpper and ToLower of an ASCII
 // string are the engine's toUpperCase and toLowerCase (isASCII,
-// upperASCII and lowerASCII in runtime/src/natives.ts), which map exactly
+// upperASCII and lowerASCII in runtime/src/natives.js), which map exactly
 // a-z and A-Z on ASCII, instead of a loop through a Builder. Split with a
 // separator and Join are the engine's split and join: a Go string's code
 // units are its bytes, so they cut and concatenate the same bytes.

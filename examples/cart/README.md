@@ -1,6 +1,5 @@
 # cart
 
-[日本語](README.ja.md)
 
 The shopping cart from the top-level README. `cart.go` is plain Go; `index.mjs` builds a `[]Item` from JS, calls `Total`, `Discount` and `Receipt`, and prints [output.txt](output.txt).
 

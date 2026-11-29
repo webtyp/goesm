@@ -35,7 +35,7 @@ import (
 var hostServing = hostSetServer(js.FuncOf(hostServeJS))
 
 // hostSetServer gives the runtime the function that serves a request with a
-// Handler (runtime/src/http.ts) and returns true.
+// Handler (runtime/src/http.js) and returns true.
 func hostSetServer(serve js.Func) bool
 
 // hostHandlerOf returns the Go value a JS value holds: the Handler the

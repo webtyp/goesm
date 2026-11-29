@@ -1,7 +1,7 @@
 module jsimport
 
-go 1.27
+go 1.27.4
 
-require github.com/goesm-dev/goesm v0.0.0
+require webtyp.com/goesm v0.1.0
 
-replace github.com/goesm-dev/goesm => ../..
+replace webtyp.com/goesm => ../..

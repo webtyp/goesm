@@ -1,3 +1,5 @@
+//go:build integration && !wasm
+
 package test
 
 import (
@@ -6,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goesm-dev/goesm/internal/build"
+	"webtyp.com/goesm/internal/build"
 )
 
 // TestExamples builds every example under examples/, runs its index.mjs

@@ -1,6 +1,5 @@
 # Using the DOM from Go
 
-[日本語](dom.ja.md)
 
 Go code compiled by goesm uses the DOM, and every other browser API, through `syscall/js`, the package of Go's own WebAssembly port. Code and libraries written for `GOOS=js` build with goesm unchanged, and goesm compiles the common `syscall/js` calls to direct JavaScript property accesses and calls. goesm has no DOM package of its own.
 
@@ -77,10 +76,10 @@ The garbage collector reclaims a function made by `js.FuncOf` together with the 
 
 ## Promises
 
-A `syscall/js` call that returns a Promise, such as `fetch` or `navigator.clipboard.readText`, returns it as a `js.Value`. `promise.Await` from `github.com/goesm-dev/goesm/promise` waits for it like a channel receive and returns its value, or its rejection reason as a `js.Error`, so `errors.As` reaches a `DOMException` named `AbortError`:
+A `syscall/js` call that returns a Promise, such as `fetch` or `navigator.clipboard.readText`, returns it as a `js.Value`. `promise.Await` from `webtyp.com/goesm/promise` waits for it like a channel receive and returns its value, or its rejection reason as a `js.Error`, so `errors.As` reaches a `DOMException` named `AbortError`:
 
 ```go
-import "github.com/goesm-dev/goesm/promise"
+import "webtyp.com/goesm/promise"
 
 resp, err := promise.Await(js.Global().Call("fetch", url, opts))
 var jerr js.Error

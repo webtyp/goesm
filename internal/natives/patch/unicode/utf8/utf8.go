@@ -8,7 +8,7 @@
 // the bytes instead of reslicing, and skip ASCII one byte at a time
 // rather than eight: Go reads eight bytes as one uint64 word, which goesm
 // holds in a BigInt. ValidString of an ASCII string is the engine's
-// regular expression test (isASCII in runtime/src/natives.ts).
+// regular expression test (isASCII in runtime/src/natives.js).
 package utf8
 
 // Valid reports whether p consists entirely of valid UTF-8-encoded runes.

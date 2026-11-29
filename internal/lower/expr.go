@@ -172,7 +172,7 @@ func (fe *funcEmitter) typeArgList(targs *types.TypeList) []string {
 }
 
 func (fe *funcEmitter) genericFuncValue(fn string, targs *types.TypeList) string {
-	return fmt.Sprintf("((...a: any[]) => (%s as any)(%s, ...a))", fn, strings.Join(fe.typeArgList(targs), ", "))
+	return fmt.Sprintf("((...a) => (%s)(%s, ...a))", fn, strings.Join(fe.typeArgList(targs), ", "))
 }
 
 func (fe *funcEmitter) funcInstance(e ast.Expr, x ast.Expr) string {
@@ -260,17 +260,17 @@ func (fe *funcEmitter) convertCopy(s string, from, to types.Type) string {
 
 // fieldBase resolves a field selector (including promoted fields) to the JS
 // object holding the field and the property name.
-// nilChecked is pointer p as the object of a property access (p!.f, p!.v,
-// p![i]). The access itself checks for nil: JS throws a TypeError reading or
+// nilChecked is pointer p as the object of a property access (p.f, p.v,
+// p[i]). The access itself checks for nil: JS throws a TypeError reading or
 // writing a property of null, which recover sees as Go's nil dereference
 // runtime error (toPanic), as do exported functions called from JS
 // (exportWrapper). An explicit check ($rt.deref) would cost V8 its fast
 // property access: NBody's loops run at half speed with one.
 func nilChecked(p string) string {
 	if simpleRef.MatchString(stripMarks(p)) {
-		return p + "!"
+		return p
 	}
-	return "(" + p + ")!"
+	return "(" + p + ")"
 }
 
 func (fe *funcEmitter) fieldBase(e *ast.SelectorExpr) (string, string) {
@@ -318,42 +318,39 @@ func (fe *funcEmitter) selector(e *ast.SelectorExpr) string {
 			// l.Lock bound to the waiting variant (lockcheck.go).
 			fn := sel.Obj().(*types.Func)
 			l := fe.convert(fe.expr(e.X), fe.info.TypeOf(e.X), fn.Signature().Recv().Type())
-			return fmt.Sprintf("%s((r: any) => () => %s(null, r))($rt.deref(%s))", fe.mark(e), fe.pe.methodFuncName(slow), l)
+			return fmt.Sprintf("%s((r) => () => %s(null, r))($rt.deref(%s))", fe.mark(e), fe.pe.methodFuncName(slow), l)
 		} else if slow != nil {
 			_, recv, _ := fe.methodTarget(e, sel)
-			return fmt.Sprintf("%s((r: any) => () => %s(r))(%s)", fe.mark(e), fe.pe.methodFuncName(slow), recv)
+			return fmt.Sprintf("%s((r) => () => %s(r))(%s)", fe.mark(e), fe.pe.methodFuncName(slow), recv)
 		}
 		fn, recv, iface := fe.methodTarget(e, sel)
 		r := fe.tmp()
 		if iface { // a nil interface panics when the method value is taken
-			return fmt.Sprintf("%s((%s: any) => (...a: any[]) => $rt.icall(%s, %s, ...a))($rt.deref(%s))", fe.mark(e), r, r, jsString(methodKey(sel.Obj().(*types.Func))), recv)
+			return fmt.Sprintf("%s((%s) => (...a) => $rt.icall(%s, %s, ...a))($rt.deref(%s))", fe.mark(e), r, r, jsString(methodKey(sel.Obj().(*types.Func))), recv)
 		}
 		// Method value: the receiver is evaluated (and copied) now.
 		if fnT := sel.Obj().(*types.Func); !isPtrRecv(fnT) {
 			recv = fe.pe.copyExpr(recv, fnT.Signature().Recv().Type(), fe.tp)
 		}
-		// fn is "F(" plus dictionaries; the call spreads the arguments, so F
-		// is called untyped.
-		fn = "(" + strings.Replace(fn, "(", " as any)(", 1)
 		if dialerMethods[sel.Obj().(*types.Func).FullName()] {
 			// net/http's patched RoundTrip recognizes a net.Dialer's dialers
-			// (dialerOf in natives.ts).
-			return fmt.Sprintf("((%s: any) => Object.assign((...a: any[]) => %s%s, ...a), { $dialer: %s }))(%s)", r, fn, r, r, recv)
+			// (dialerOf in natives.js).
+			return fmt.Sprintf("((%s) => Object.assign((...a) => %s%s, ...a), { $dialer: %s }))(%s)", r, fn, r, r, recv)
 		}
-		return fmt.Sprintf("((%s: any) => (...a: any[]) => %s%s, ...a))(%s)", r, fn, r, recv)
+		return fmt.Sprintf("((%s) => (...a) => %s%s, ...a))(%s)", r, fn, r, recv)
 	case types.MethodExpr:
 		if slow, locker := fe.pe.prog.WaitLockVal(e); locker {
-			return fmt.Sprintf("((r: any) => %s(null, r))", fe.pe.methodFuncName(slow))
+			return fmt.Sprintf("((r) => %s(null, r))", fe.pe.methodFuncName(slow))
 		} else if slow != nil {
-			return fmt.Sprintf("((r: any) => %s(r))", fe.pe.methodFuncName(slow))
+			return fmt.Sprintf("((r) => %s(r))", fe.pe.methodFuncName(slow))
 		}
 		fn := sel.Obj().(*types.Func)
 		recvT := sel.Recv()
 		if isTypeParam(recvT) { // T.M for a type parameter: dispatch on the type argument
-			return fmt.Sprintf("((r: any, ...a: any[]) => $rt.icall($rt.box(%s, r), %s, ...a))", fe.desc(recvT), jsString(methodKey(fn)))
+			return fmt.Sprintf("((r, ...a) => $rt.icall($rt.box(%s, r), %s, ...a))", fe.desc(recvT), jsString(methodKey(fn)))
 		}
 		if isIface(recvT) {
-			return fmt.Sprintf("((r: any, ...a: any[]) => $rt.icall(r, %s, ...a))", jsString(methodKey(fn)))
+			return fmt.Sprintf("((r, ...a) => $rt.icall(r, %s, ...a))", jsString(methodKey(fn)))
 		}
 		// The same function as the method table entry: it follows embedded
 		// fields (promoted methods) and adjusts the receiver.
@@ -497,7 +494,7 @@ func (fe *funcEmitter) addrOf(e ast.Expr) string {
 		if isAggregate(t) {
 			return fe.compositeLit(x)
 		}
-		return "$rt.cell<" + fe.ts(t) + ">(" + fe.compositeLit(x) + ")"
+		return "$rt.cell(" + fe.compositeLit(x) + ")"
 	}
 	fe.errorf(e.Pos(), "unsupported address-of operand %T", e)
 	return "undefined"
@@ -508,7 +505,7 @@ func (fe *funcEmitter) addrOf(e ast.Expr) string {
 // an array type to TypeScript).
 func (fe *funcEmitter) arrayPtr(x ast.Expr) string {
 	if isTypeParam(fe.info.TypeOf(x)) {
-		return "(" + fe.expr(x) + " as any)"
+		return "(" + fe.expr(x) + ")"
 	}
 	return nilChecked(fe.expr(x))
 }
@@ -626,7 +623,7 @@ func (fe *funcEmitter) compositeLit(e *ast.CompositeLit) string {
 	if isTypeParam(fe.info.TypeOf(e)) {
 		// A literal of a type parameter's core type (P with core type *S
 		// in []P{{f: 1}}) is a value of P only in Go's type system.
-		return "(" + fe.compositeLitOf(e) + " as any)"
+		return "(" + fe.compositeLitOf(e) + ")"
 	}
 	return fe.compositeLitOf(e)
 }
@@ -700,7 +697,7 @@ func (fe *funcEmitter) compositeLitOf(e *ast.CompositeLit) string {
 		}
 		lit := fmt.Sprintf("%snew %s(%s)", m, class, strings.Join(vals, ", "))
 		if len(sets) > 0 {
-			lit = fmt.Sprintf("(($o: any) => (%s, $o))(%s)", strings.Join(sets, ", "), lit)
+			lit = fmt.Sprintf("(($o) => (%s, $o))(%s)", strings.Join(sets, ", "), lit)
 		}
 		return wrapPre(pre, lit)
 	case *types.Array:
@@ -708,7 +705,7 @@ func (fe *funcEmitter) compositeLitOf(e *ast.CompositeLit) string {
 		return wrapPre(pre, m+"["+strings.Join(vals, ", ")+"]")
 	case *types.Slice:
 		pre, vals := fe.indexedElems(e, u.Elem(), -1)
-		return wrapPre(pre, m+"$rt.sliceLit<"+fe.ts(u.Elem())+">(["+strings.Join(vals, ", ")+"])")
+		return wrapPre(pre, m+"$rt.sliceLit(["+strings.Join(vals, ", ")+"])")
 	case *types.Map:
 		var kvs []string
 		for _, el := range e.Elts {
@@ -805,14 +802,13 @@ type intInfo struct {
 	big    bool // int64 or uint64: a BigInt
 }
 
-// bigOperand types an operand of a BigInt operator for TypeScript: a value
-// read through `any` (a pointer's field, an interface's value) would make
-// a - b a number. Names and literals are typed already.
+// bigOperand parenthesizes an operand of a BigInt operator unless it is a
+// name or a literal.
 func bigOperand(s string) string {
 	if simpleOperand.MatchString(s) {
 		return s
 	}
-	return "(" + s + " as bigint)"
+	return "(" + s + ")"
 }
 
 var simpleOperand = regexp.MustCompile(`^(-?[0-9]+n|[A-Za-z_$][A-Za-z0-9_$]*)$`)
@@ -857,14 +853,9 @@ func bigWrap(s string, ii intInfo) string {
 	return fmt.Sprintf("BigInt.asUintN(%d, %s)", ii.bits, s)
 }
 
-// bigUnwrap returns the operand of s if s is bigWrap(e, ii), possibly typed
-// as bigint, and s otherwise.
+// bigUnwrap returns the operand of s if s is bigWrap(e, ii), possibly
+// parenthesized, and s otherwise.
 func bigUnwrap(s string, ii intInfo) string {
-	if in, ok := strings.CutSuffix(s, " as bigint)"); ok && strings.HasPrefix(in, "(") {
-		if e := bigUnwrap(in[1:], ii); e != in[1:] {
-			return e
-		}
-	}
 	// A parenthesized operand, (x - n*k) in Go: the operator using it
 	// parenthesizes it again (bigOperand).
 	if len(s) > 2 && s[0] == '(' && closesAt(s, 0) == len(s)-1 {
@@ -1443,11 +1434,6 @@ func (fe *funcEmitter) bytesConv(e ast.Expr) (ast.Expr, bool) {
 	if b, ok := under(s.Elem()).(*types.Basic); !ok || b.Kind() != types.Uint8 {
 		return nil, false
 	}
-	// A json.Marshal local that stringBytesVars kept as a string has no
-	// bytes to compare: string(b) reads the string.
-	if _, ok := fe.stringBytesRead(call.Args[0]); ok {
-		return nil, false
-	}
 	return call.Args[0], true
 }
 
@@ -1556,9 +1542,6 @@ func (fe *funcEmitter) call(e *ast.CallExpr) string {
 	if s, ok := fe.printCall(e); ok {
 		return s
 	}
-	if s, ok := fe.jsonCall(e); ok {
-		return s
-	}
 	if s, ok := fe.strconvCall(e); ok {
 		return s
 	}
@@ -1583,7 +1566,7 @@ func (fe *funcEmitter) call(e *ast.CallExpr) string {
 		}
 		if sel, ok := fe.info.Selections[f]; ok && sel.Kind() == types.MethodVal {
 			if bound, ok := fe.override[f]; ok { // a method value evaluated earlier (defer)
-				return fe.awaitIf(e, fe.mark(e)+"("+bound+" as any)("+args+")")
+				return fe.awaitIf(e, fe.mark(e)+"("+bound+")("+args+")")
 			}
 			prefix, recv, iface := fe.methodTarget(f, sel)
 			fn := sel.Obj().(*types.Func)
@@ -1622,13 +1605,6 @@ func (fe *funcEmitter) call(e *ast.CallExpr) string {
 			if fn, ok := fe.info.Uses[id].(*types.Func); ok {
 				callee = fe.nameOf(fn)
 				targs = strings.Join(fe.typeArgList(inst.TypeArgs), ", ")
-				// TS cannot infer type parameters used only in the result
-				// (func New[T any]() []T); pass them.
-				var ts []string
-				for i := 0; i < inst.TypeArgs.Len(); i++ {
-					ts = append(ts, fe.ts(inst.TypeArgs.At(i)))
-				}
-				callee += "<" + strings.Join(ts, ", ") + ">"
 			}
 		}
 	}
@@ -1667,7 +1643,7 @@ func sliceIndex(s, i string) string {
 	if !reusable(ss) || !reusable(is) {
 		return fmt.Sprintf("$rt.index(%s, %s)", s, i)
 	}
-	return fmt.Sprintf("(%s ? (%[2]s as any).$array[(%[2]s as any).$offset + %[3]s] : $rt.index(%[2]s, %[3]s))", inBounds(ss, is), ss, is)
+	return fmt.Sprintf("(%s ? (%[2]s).$array[(%[2]s).$offset + %[3]s] : $rt.index(%[2]s, %[3]s))", inBounds(ss, is), ss, is)
 }
 
 // byteBoolLoad converts load, an element of slice x, to a boolean where a
@@ -1688,11 +1664,11 @@ func (fe *funcEmitter) byteBoolStore(x ast.Expr, rhs string) string {
 		if v, ok := fe.info.ObjectOf(id).(*types.Var); ok && fe.pe.byteBools[v] {
 			switch rhs {
 			case "true":
-				return "(1 as any)"
+				return "(1)"
 			case "false":
-				return "(0 as any)"
+				return "(0)"
 			}
-			return "(((" + rhs + ") ? 1 : 0) as any)"
+			return "(((" + rhs + ") ? 1 : 0))"
 		}
 	}
 	return rhs
@@ -1751,7 +1727,7 @@ func (fe *funcEmitter) checkedIndexTemp(e *ast.IndexExpr) (string, string, strin
 
 // sliceElem is the element s[i] of slice s for an index known to be in range.
 func sliceElem(s, i string) string {
-	return fmt.Sprintf("(%[1]s as any).$array[(%[1]s as any).$offset + %[2]s]", s, i)
+	return fmt.Sprintf("(%[1]s).$array[(%[1]s).$offset + %[2]s]", s, i)
 }
 
 // elem is sliceElem for e, s[i], using the header of s loaded before the
@@ -1791,7 +1767,7 @@ func (fe *funcEmitter) loadSliceHeader(v *types.Var) {
 	}
 	x := fe.varRef(v)
 	h := sliceHeader{fe.tmp(), fe.tmp(), fe.tmp()}
-	fe.w.ln("const %[2]s = %[1]s === null ? null : (%[1]s as any).$array, %[3]s = %[1]s === null ? 0 : (%[1]s as any).$offset, %[4]s = %[1]s === null ? 0 : (%[1]s as any).$length;", x, h.array, h.offset, h.length)
+	fe.w.ln("const %[2]s = %[1]s === null ? null : (%[1]s).$array, %[3]s = %[1]s === null ? 0 : (%[1]s).$offset, %[4]s = %[1]s === null ? 0 : (%[1]s).$length;", x, h.array, h.offset, h.length)
 	fe.sliceHdrs[v] = h
 }
 
@@ -1887,16 +1863,16 @@ func setSliceIndex(s, i, v string) string {
 	if !reusable(ss) || !reusable(is) || len(v) > 120 {
 		return fmt.Sprintf("$rt.setIndex(%s, %s, %s)", s, i, v)
 	}
-	return fmt.Sprintf("(%s ? (%[2]s as any).$array[(%[2]s as any).$offset + %[3]s] = %[4]s : $rt.setIndex(%[2]s, %[3]s, %[4]s))", inBounds(ss, is), ss, is, v)
+	return fmt.Sprintf("(%s ? (%[2]s).$array[(%[2]s).$offset + %[3]s] = %[4]s : $rt.setIndex(%[2]s, %[3]s, %[4]s))", inBounds(ss, is), ss, is, v)
 }
 
 // inBounds is the condition that index i is in range for slice s. A literal
 // index is a constant go/types has checked to be non-negative.
 func inBounds(s, i string) string {
 	if jsLiteral.MatchString(i) {
-		return fmt.Sprintf("%[1]s !== null && %[2]s < (%[1]s as any).$length", s, i)
+		return fmt.Sprintf("%[1]s !== null && %[2]s < (%[1]s).$length", s, i)
 	}
-	return fmt.Sprintf("%[1]s !== null && %[2]s >= 0 && %[2]s < (%[1]s as any).$length", s, i)
+	return fmt.Sprintf("%[1]s !== null && %[2]s >= 0 && %[2]s < (%[1]s).$length", s, i)
 }
 
 // reusable reports whether the JS expression s (without marks) has the same
@@ -1931,7 +1907,7 @@ func icallExpr(recv, key, args string, n int) string {
 func (fe *funcEmitter) icall(recv, key, args string) string {
 	r, set := stripMarks(recv), ""
 	if simpleRef.MatchString(r) {
-		r = "(" + r + " as any)"
+		r = "(" + r + ")"
 	} else {
 		ir := "$ir"
 		if fe.inBody {
@@ -2022,10 +1998,6 @@ func (fe *funcEmitter) args(e *ast.CallExpr, sig *types.Signature) string {
 		}
 		return params.At(i).Type()
 	}
-	var variadicElemTS string
-	if sig.Variadic() {
-		variadicElemTS = fe.ts(params.At(n - 1).Type().(*types.Slice).Elem())
-	}
 	var vals []string
 	if len(e.Args) == 1 { // f(g()) with g returning several results
 		if tt, ok := fe.info.TypeOf(e.Args[0]).(*types.Tuple); ok {
@@ -2037,10 +2009,9 @@ func (fe *funcEmitter) args(e *ast.CallExpr, sig *types.Signature) string {
 			if sig.Variadic() {
 				fixed := parts[:n-1]
 				rest := parts[n-1:]
-				parts = append(fixed, "$rt.sliceLit<"+variadicElemTS+">(["+strings.Join(rest, ", ")+"])")
+				parts = append(fixed, "$rt.sliceLit(["+strings.Join(rest, ", ")+"])")
 			}
-			anys := strings.TrimSuffix(strings.Repeat("any, ", len(parts)), ", ")
-			return fmt.Sprintf("...((%s: any): [%s] => [%s])(%s)", t, anys, strings.Join(parts, ", "), fe.expr(e.Args[0]))
+			return fmt.Sprintf("...((%s) => [%s])(%s)", t, strings.Join(parts, ", "), fe.expr(e.Args[0]))
 		}
 	}
 	share := fe.pe.prog.ShareArgs(fe.info, e) // sharearg.go
@@ -2060,7 +2031,7 @@ func (fe *funcEmitter) args(e *ast.CallExpr, sig *types.Signature) string {
 		if len(rest) == 0 {
 			vals = append(fixed, "null")
 		} else {
-			vals = append(fixed, "$rt.sliceLit<"+variadicElemTS+">(["+strings.Join(rest, ", ")+"])")
+			vals = append(fixed, "$rt.sliceLit(["+strings.Join(rest, ", ")+"])")
 		}
 	}
 	return strings.Join(vals, ", ")
@@ -2070,9 +2041,6 @@ func (fe *funcEmitter) conversion(e *ast.CallExpr, to types.Type) string {
 	arg := e.Args[0]
 	from := fe.info.TypeOf(arg)
 	if s, ok := fe.splitConversion(arg, to); ok {
-		return s
-	}
-	if s, ok := fe.stringBytesRead(arg); ok { // string(b)
 		return s
 	}
 	if s, ok := fe.splitExpr(e); ok {
@@ -2204,7 +2172,7 @@ func (fe *funcEmitter) conversion(e *ast.CallExpr, to types.Type) string {
 		for i := 0; i < st.NumFields(); i++ {
 			fields = append(fields, fe.pe.copyExpr(x+"."+fieldProp(st, i), st.Field(i).Type(), fe.tp))
 		}
-		return fmt.Sprintf("((%s: any) => new %s(%s))(%s)", x, fe.pe.structClass(to), strings.Join(fields, ", "), s)
+		return fmt.Sprintf("((%s) => new %s(%s))(%s)", x, fe.pe.structClass(to), strings.Join(fields, ", "), s)
 	}
 	return s // identical underlying types: representation unchanged
 }
@@ -2224,16 +2192,13 @@ func (fe *funcEmitter) builtin(e *ast.CallExpr, name string) string {
 				call.Args[i] = id
 			}
 			fe.info.Types[&call] = fe.info.Types[e]
-			return fmt.Sprintf("((%s: any) => %s)(%s)", t, fe.builtin(&call, name), fe.expr(e.Args[0]))
+			return fmt.Sprintf("((%s) => %s)(%s)", t, fe.builtin(&call, name), fe.expr(e.Args[0]))
 		}
 	}
 	arg := func(i int) string { return fe.expr(e.Args[i]) }
 	m := fe.mark(e)
 	switch name {
 	case "len", "cap":
-		if s, ok := fe.stringBytesRead(e.Args[0]); ok && name == "len" {
-			return s + ".length"
-		}
 		t := fe.info.TypeOf(e.Args[0])
 		if p, ok := under(t).(*types.Pointer); ok {
 			t = p.Elem()
@@ -2250,7 +2215,7 @@ func (fe *funcEmitter) builtin(e *ast.CallExpr, name string) string {
 				if name == "cap" {
 					prop = "$capacity"
 				}
-				return fmt.Sprintf("(%[1]s === null ? 0 : (%[1]s as any).%[2]s)", stripMarks(a), prop)
+				return fmt.Sprintf("(%[1]s === null ? 0 : (%[1]s).%[2]s)", stripMarks(a), prop)
 			}
 			return "$rt." + name + "(" + arg(0) + ")"
 		case *types.Array:
@@ -2283,23 +2248,22 @@ func (fe *funcEmitter) builtin(e *ast.CallExpr, name string) string {
 			if b, ok := under(fe.info.TypeOf(e.Args[1])).(*types.Basic); ok && b.Info()&types.IsString != 0 {
 				return fmt.Sprintf("%s$rt.appendString(%s, %s)", m, arg(0), src)
 			} else if isTypeParam(fe.info.TypeOf(e.Args[1])) {
-				src += " as any" // ~string | ~[]byte: toArray handles both
 			} else if et == "" {
-				return fmt.Sprintf("%s$rt.appendSlice<%s>(%s, %s, %s)", m, fe.ts(elem), arg(0), src, fe.zeroFn(elem))
+				return fmt.Sprintf("%s$rt.appendSlice(%s, %s, %s)", m, arg(0), src, fe.zeroFn(elem))
 			}
-			return fmt.Sprintf("%s$rt.append<%s>(%s, $rt.toArray(%s), %s%s)", m, fe.ts(elem), arg(0), src, fe.zeroFn(elem), et)
+			return fmt.Sprintf("%s$rt.append(%s, $rt.toArray(%s), %s%s)", m, arg(0), src, fe.zeroFn(elem), et)
 		}
 		var vals []string
 		for _, a := range e.Args[1:] {
 			vals = append(vals, fe.valueOf(a, elem))
 		}
 		if len(vals) == 1 && et == "" {
-			return fmt.Sprintf("%s$rt.append1<%s>(%s, %s, %s)", m, fe.ts(elem), arg(0), vals[0], fe.zeroFn(elem))
+			return fmt.Sprintf("%s$rt.append1(%s, %s, %s)", m, arg(0), vals[0], fe.zeroFn(elem))
 		}
 		if len(vals) == 1 { // valueOf made the value for the call alone
-			return fmt.Sprintf("%s$rt.appendNew1<%s>(%s, %s, %s%s)", m, fe.ts(elem), arg(0), vals[0], fe.zeroFn(elem), et)
+			return fmt.Sprintf("%s$rt.appendNew1(%s, %s, %s%s)", m, arg(0), vals[0], fe.zeroFn(elem), et)
 		}
-		return fmt.Sprintf("%s$rt.append<%s>(%s, [%s], %s%s)", m, fe.ts(elem), arg(0), strings.Join(vals, ", "), fe.zeroFn(elem), et)
+		return fmt.Sprintf("%s$rt.append(%s, [%s], %s%s)", m, arg(0), strings.Join(vals, ", "), fe.zeroFn(elem), et)
 	case "copy":
 		et := ""
 		if sl, ok := under(fe.info.TypeOf(e.Args[0])).(*types.Slice); ok {
@@ -2319,7 +2283,7 @@ func (fe *funcEmitter) builtin(e *ast.CallExpr, name string) string {
 			}
 			zero := fe.zeroFn(u.Elem())
 			if fe.pe.byteBoolMakes[e] {
-				zero = "($rt.zeroByte as any)" // see byteBools
+				zero = "($rt.zeroByte)" // see byteBools
 			}
 			return fmt.Sprintf("%s$rt.makeSlice(%s, %s, %s)", m, l, c, zero)
 		case *types.Map:
@@ -2351,7 +2315,7 @@ func (fe *funcEmitter) builtin(e *ast.CallExpr, name string) string {
 			case isAggregate(t):
 				return v // a fresh copy: the object is the pointer
 			}
-			return "$rt.cell<" + fe.ts(t) + ">(" + v + ")"
+			return "$rt.cell(" + v + ")"
 		}
 		if isTypeParam(t) {
 			return "$rt.newPtr(" + fe.desc(t) + ")"
@@ -2359,7 +2323,7 @@ func (fe *funcEmitter) builtin(e *ast.CallExpr, name string) string {
 		if isAggregate(t) {
 			return fe.zero(t)
 		}
-		return "$rt.cell<" + fe.ts(t) + ">(" + fe.zero(t) + ")"
+		return "$rt.cell(" + fe.zero(t) + ")"
 	case "panic":
 		return fmt.Sprintf("%s$rt.panic(%s)", m, fe.valueOf(e.Args[0], types.Universe.Lookup("any").Type()))
 	case "recover":
@@ -2372,7 +2336,7 @@ func (fe *funcEmitter) builtin(e *ast.CallExpr, name string) string {
 				for i := 0; i < tt.Len(); i++ {
 					parts = append(parts, fe.printArg(tt.At(i).Type(), tupleElem(t, i, true)))
 				}
-				return fmt.Sprintf("%s$rt.%s(...((%s: any) => [%s])(%s))", m, name, t, strings.Join(parts, ", "), arg(0))
+				return fmt.Sprintf("%s$rt.%s(...((%s) => [%s])(%s))", m, name, t, strings.Join(parts, ", "), arg(0))
 			}
 		}
 		var vals []string
@@ -2430,12 +2394,12 @@ func (fe *funcEmitter) elemTypeArg(elem types.Type) string {
 
 // ---- unsafe ----
 //
-// An unsafe.Pointer holds the pointer object itself (see runtime/src/ptr.ts):
+// An unsafe.Pointer holds the pointer object itself (see runtime/src/ptr.js):
 // converting a pointer to unsafe.Pointer and back to the same pointer type is
 // the identity. There is no address space, so pointer arithmetic and
 // conversions from uintptr are diagnosed; uintptr(p) is a stand-in address
 // ($rt.addressOf). Pointers keep their provenance instead (runtime/src/
-// unsafe.ts): unsafe.String and unsafe.Slice work on pointers into a slice,
+// unsafe.js): unsafe.String and unsafe.Slice work on pointers into a slice,
 // array or string (&x[i], unsafe.SliceData, unsafe.StringData), and
 // reinterpreting memory works between layouts goesm can view as each other
 // (see reinterpretable).
@@ -2553,7 +2517,7 @@ func (fe *funcEmitter) pointerArith(arg ast.Expr) (p, d string, ok bool) {
 }
 
 // reinterpretable reports whether goesm can view memory of type from as type
-// to (see runtime/src/unsafe.ts): structs of the same layout, and the header
+// to (see runtime/src/unsafe.js): structs of the same layout, and the header
 // structs that mirror a string ({data, len}), a slice ({data, len, cap}) or
 // an interface ({type, data}), in both directions for strings and slices,
 // and a []byte read as a string or the other way round.
@@ -2609,7 +2573,7 @@ func reinterpretable(from, to types.Type) bool {
 				return false
 			}
 			for i := range fw {
-				if !types.Identical(under(fw[i]), under(tw[i])) && !(ptrLike(fw[i]) && ptrLike(tw[i])) {
+				if !types.Identical(under(fw[i]), under(tw[i])) && (!ptrLike(fw[i]) || !ptrLike(tw[i])) {
 					return false
 				}
 			}

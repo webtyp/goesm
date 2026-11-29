@@ -1,6 +1,5 @@
 # Comparison with GopherJS
 
-[日本語](gopherjs-comparison.ja.md)
 
 GopherJS is the most mature Go→JavaScript implementation and the main reference. goesm is not a GopherJS clone. By emitting ESM-ready TypeScript that any bundler (Vite, Rolldown, esbuild; `goesm build` uses esbuild) or TypeScript-aware runtime consumes, it hands off what GopherJS implements itself and simplifies the rest with modern JS primitives.
 

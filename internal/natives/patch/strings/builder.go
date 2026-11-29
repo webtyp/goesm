@@ -8,7 +8,7 @@
 // by concatenation, which engines represent as a rope (no copy per write),
 // instead of a []byte (a Uint8Array) that String converts to a string with
 // a copy. Cap reports the capacity the []byte would have, grown as append
-// grows slices in goesm (runtime/src/slice.ts).
+// grows slices in goesm (runtime/src/slice.js).
 package strings
 
 import "unicode/utf8"

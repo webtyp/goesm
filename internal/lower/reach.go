@@ -128,7 +128,7 @@ func (p *Program) FieldLeftOut(fn *types.Func) bool {
 // RegExps, it does so again without what that leaves out, whose panics,
 // for one, would make the runtime call Error methods.
 func (p *Program) reach() {
-	left := p.jsonLeftOut()
+	left := map[string]bool{}
 	if !p.HTTPDialers() {
 		for name := range transportDials {
 			left[name] = true
@@ -639,7 +639,7 @@ func (p *Program) reachFrom(leftOut map[string]bool) {
 }
 
 // findStoredMethods starts storedMethods with the methods of js.Error, the
-// error the runtime makes of a JavaScript exception (jsabi.ts), and of the
+// error the runtime makes of a JavaScript exception (jsabi.js), and of the
 // handles that reach JavaScript, which converts them to the interface type
 // of a parameter it passes them for; reachFrom adds those of the types that
 // reachable code converts to an interface type (with the type arguments of

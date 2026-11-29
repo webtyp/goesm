@@ -1,3 +1,5 @@
+//go:build integration && !wasm
+
 package test
 
 import (
@@ -12,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goesm-dev/goesm/internal/build"
+	"webtyp.com/goesm/internal/build"
 )
 
 // The use cases goesm supports (docs/use-cases.md), as programs under
@@ -375,7 +377,7 @@ const worker :Workerd.Worker = (
 // and X.509.
 func TestUseCaseWorker(t *testing.T) {
 	requireNode(t)
-	const max = 1_600_000
+	const max = 1_800_000 // connect and protobuf import encoding/json, compiled from the standard library as it is
 	out := t.TempDir()
 	res, err := build.Build(build.Options{Dir: testdata("usecases"), Patterns: []string{"./worker"}, OutDir: out, Minify: true})
 	if err != nil {
@@ -387,13 +389,10 @@ func TestUseCaseWorker(t *testing.T) {
 			bundle = o
 		}
 	}
-	fi, err := os.Stat(bundle)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("./worker: %d bytes", fi.Size())
-	if fi.Size() > max {
-		t.Errorf("./worker: bundle is %d bytes, more than %d", fi.Size(), max)
+	size := codeSize(t, bundle)
+	t.Logf("./worker: %d bytes", size)
+	if size > max {
+		t.Errorf("./worker: bundle is %d bytes, more than %d", size, max)
 	}
 	// A unary call, its error, and a server stream, in Connect's JSON
 	// encoding (protojson's whitespace varies by design).

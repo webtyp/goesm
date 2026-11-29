@@ -14,10 +14,9 @@ import (
 // its module is evaluated, and a package whose initialization blocks (an
 // init function or a variable initializer that waits) awaits at the top
 // level of its module. JavaScript then goes on evaluating the modules that
-// do not import that one: in a bundle esbuild evaluates the modules one
-// after the other, but with one module per package (goesm build -split,
-// goesm emit-ts and the dev servers that load its modules), the next
-// package's initialization ran while the first one waited. It then found
+// do not import that one: in a bundle the modules are evaluated one
+// after the other, but with one module per package the next package's
+// initialization ran while the first one waited. It then found
 // the first one's state half built, or a mutex the first one held and that
 // goesm lowered to one that does not wait, as nothing else runs during
 // initialization in Go.

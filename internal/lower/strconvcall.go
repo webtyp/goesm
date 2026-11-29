@@ -6,13 +6,13 @@ import (
 	"go/types"
 	"strings"
 
-	goesmruntime "github.com/goesm-dev/goesm/runtime"
+	goesmruntime "webtyp.com/goesm/runtime"
 )
 
 // A call of strconv.FormatFloat or AppendFloat that names bitSize 64 and a
 // format 'e', 'E', 'f', 'g' or 'G', and a call of strconv.ParseFloat that
 // names bitSize 64, convert with the engine's number formatting and
-// parsing (formatFloat64 and parseFloat64 in runtime/src/fmt.ts, through
+// parsing (formatFloat64 and parseFloat64 in runtime/src/fmt.js, through
 // the strconv patch's number.go). The call no longer refers to
 // internal/strconv's conversions, so a program that converts only such
 // floats leaves out their code and tables, about 25 KB minified.

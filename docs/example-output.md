@@ -1,6 +1,5 @@
 # Example output
 
-[日本語](example-output.ja.md)
 
 Output for `testdata/example` (`example.com/app/main` imports `example.com/app/mathx`).
 

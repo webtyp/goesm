@@ -12,37 +12,37 @@ import (
 
 // Cos returns JavaScript's Math.cos(x).
 //
-//goesm:import "./jscompat.ts" cos
+//goesm:import "./jscompat.js" cos
 func Cos(x float64) float64 { return mathFn("cos", x) }
 
 // Sin returns JavaScript's Math.sin(x).
 //
-//goesm:import "./jscompat.ts" sin
+//goesm:import "./jscompat.js" sin
 func Sin(x float64) float64 { return mathFn("sin", x) }
 
 // Tan returns JavaScript's Math.tan(x).
 //
-//goesm:import "./jscompat.ts" tan
+//goesm:import "./jscompat.js" tan
 func Tan(x float64) float64 { return mathFn("tan", x) }
 
 // Exp returns JavaScript's Math.exp(x).
 //
-//goesm:import "./jscompat.ts" exp
+//goesm:import "./jscompat.js" exp
 func Exp(x float64) float64 { return mathFn("exp", x) }
 
 // Log returns JavaScript's Math.log(x).
 //
-//goesm:import "./jscompat.ts" log
+//goesm:import "./jscompat.js" log
 func Log(x float64) float64 { return mathFn("log", x) }
 
 // Pow returns JavaScript's Math.pow(x, y).
 //
-//goesm:import "./jscompat.ts" pow
+//goesm:import "./jscompat.js" pow
 func Pow(x, y float64) float64 { return mathFn("pow", x, y) }
 
 // Atan2 returns JavaScript's Math.atan2(y, x).
 //
-//goesm:import "./jscompat.ts" atan2
+//goesm:import "./jscompat.js" atan2
 func Atan2(y, x float64) float64 { return mathFn("atan2", y, x) }
 
 func mathFn(name string, args ...any) float64 {
@@ -53,7 +53,7 @@ func mathFn(name string, args ...any) float64 {
 // or "NFKD") of s, as JavaScript's String.prototype.normalize computes it.
 // It panics for another form.
 //
-//goesm:import "./jscompat.ts" normalize
+//goesm:import "./jscompat.js" normalize
 func Normalize(s, form string) string {
 	return jsString(s).Call("normalize", form).String()
 }
@@ -114,13 +114,13 @@ func (r *RegExp) FindAllString(s string, n int) []string {
 // a named group, $$ a dollar sign.
 func (r *RegExp) ReplaceAllString(s, repl string) string { return replace(r.re, s, repl) }
 
-//goesm:import "./jscompat.ts" compile
+//goesm:import "./jscompat.js" compile
 func compile(pattern, flags string) (js.Value, error) { return compileWasm(pattern, flags) }
 
-//goesm:import "./jscompat.ts" test
+//goesm:import "./jscompat.js" test
 func test(re js.Value, s string) bool { return re.Get("one").Call("test", s).Bool() }
 
-//goesm:import "./jscompat.ts" exec
+//goesm:import "./jscompat.js" exec
 func exec(re js.Value, s string) []string {
 	m := re.Get("one").Call("exec", s)
 	if m.IsNull() {
@@ -135,7 +135,7 @@ func exec(re js.Value, s string) []string {
 	return out
 }
 
-//goesm:import "./jscompat.ts" matchAll
+//goesm:import "./jscompat.js" matchAll
 func matchAll(re js.Value, s string, n int) []string {
 	all := re.Get("all")
 	all.Set("lastIndex", 0)
@@ -153,19 +153,19 @@ func matchAll(re js.Value, s string, n int) []string {
 	return out
 }
 
-//goesm:import "./jscompat.ts" replace
+//goesm:import "./jscompat.js" replace
 func replace(re js.Value, s, repl string) string {
 	return jsString(s).Call("replace", re.Get("all"), repl).String()
 }
 
-//goesm:import "./jscompat.ts" source
+//goesm:import "./jscompat.js" source
 func source(re js.Value) string { return re.Get("one").Get("source").String() }
 
 // jsString wraps s in a String object, whose methods Go's syscall/js can
 // call (it panics on a primitive string).
 func jsString(s string) js.Value { return js.Global().Get("String").New(s) }
 
-// compileWasm builds the pair jscompat.ts's compile returns, for Go's
+// compileWasm builds the pair jscompat.js's compile returns, for Go's
 // js/wasm port.
 func compileWasm(pattern, flags string) (re js.Value, err error) {
 	defer func() {

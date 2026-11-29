@@ -8,7 +8,7 @@
 // ASCII without a quote or a backslash, which it returns unchanged between
 // quotes, concatenates instead of appending to a []byte. IsPrint and
 // isInGraphicList ask the engine's Unicode tables (isPrint and isSpace in
-// runtime/src/natives.ts) instead of isprint.go's, 7 KB of every bundle
+// runtime/src/natives.js) instead of isprint.go's, 7 KB of every bundle
 // that quotes a string, as the Error method of strconv.NumError does.
 // Characters newer than the engine's Unicode version (Node.js 22 has
 // Unicode 16, Go 1.27 Unicode 17) are not printable.

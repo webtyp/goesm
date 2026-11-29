@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file.
 
 // goesm's patch of iter's iter.go: Pull's coroutines are goroutines that the
-// runtime switches between by resolving Promises (natives.ts: newcoro and
+// runtime switches between by resolving Promises (natives.js: newcoro and
 // coroswitch are internal/natives overrides). The Go bodies below are what
 // the blocking analysis sees, and say the same with channels: each side
 // blocks until the other switches back, so only one runs at a time, as with
@@ -60,7 +60,7 @@ func coroswitch(c *coro) {
 	<-c.back
 }
 
-// A genSeq is the running generator of a sequence (natives.ts).
+// A genSeq is the running generator of a sequence (natives.js).
 type genSeq struct{ _ int }
 
 // seqGen starts the generator of seq, or returns nil if it has none.

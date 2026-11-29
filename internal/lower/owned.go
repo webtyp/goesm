@@ -406,7 +406,7 @@ func (fe *funcEmitter) ownedAppend(s *ast.AssignStmt, m string) bool {
 // appendInCall returns the call of the runtime that appends the arguments
 // of call, append(x, ...), in place if flag is set.
 func (fe *funcEmitter) appendInCall(call *ast.CallExpr, elem types.Type, x, flag string) (string, bool) {
-	zero, et := fe.zeroFn(elem), fe.ts(elem)
+	zero := fe.zeroFn(elem)
 	if call.Ellipsis.IsValid() {
 		src := fe.expr(call.Args[1])
 		st := fe.info.TypeOf(call.Args[1])
@@ -416,10 +416,10 @@ func (fe *funcEmitter) appendInCall(call *ast.CallExpr, elem types.Type, x, flag
 		if isTypeParam(st) {
 			return "", false
 		}
-		return "$rt.appendSliceIn<" + et + ">(" + x + ", " + src + ", " + zero + ", " + flag + ")", true
+		return "$rt.appendSliceIn(" + x + ", " + src + ", " + zero + ", " + flag + ")", true
 	}
 	if len(call.Args) == 2 {
-		return "$rt.appendIn1<" + et + ">(" + x + ", " + fe.valueOf(call.Args[1], elem) + ", " + zero + ", " + flag + ")", true
+		return "$rt.appendIn1(" + x + ", " + fe.valueOf(call.Args[1], elem) + ", " + zero + ", " + flag + ")", true
 	}
 	vals := ""
 	for i, a := range call.Args[1:] {
@@ -428,7 +428,7 @@ func (fe *funcEmitter) appendInCall(call *ast.CallExpr, elem types.Type, x, flag
 		}
 		vals += fe.valueOf(a, elem)
 	}
-	return "$rt.appendIn<" + et + ">(" + x + ", [" + vals + "], " + zero + ", " + flag + ")", true
+	return "$rt.appendIn(" + x + ", [" + vals + "], " + zero + ", " + flag + ")", true
 }
 
 // ownedResets clears the flags of the variables and fields s assigns

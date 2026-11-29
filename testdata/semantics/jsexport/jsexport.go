@@ -4,7 +4,6 @@
 package jsexport
 
 import (
-	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -170,11 +169,9 @@ func Lengths(words []string) map[int][]string {
 	return m
 }
 
-// Decode decodes JSON into an any.
-func Decode(s string) (any, error) {
-	var v any
-	err := json.Unmarshal([]byte(s), &v)
-	return v, err
+// Nested returns an any holding a map with a slice of mixed values.
+func Nested() any {
+	return map[string]any{"a": []any{1.0, "x", true, nil}}
 }
 
 // Describe reports the dynamic type of v.

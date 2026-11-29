@@ -7,8 +7,8 @@ import (
 	"path"
 	"strings"
 
-	"github.com/goesm-dev/goesm/internal/natives"
-	goesmruntime "github.com/goesm-dev/goesm/runtime"
+	"webtyp.com/goesm/internal/natives"
+	goesmruntime "webtyp.com/goesm/runtime"
 )
 
 // emitNamedType emits the runtime descriptor (and class, for structs) of a
@@ -53,7 +53,7 @@ func (pe *pkgEmitter) emitNamedType(tn *types.TypeName) {
 		if n := pe.pkg.Types.Name(); n != path.Base(goPkgPath(pe.pkg.Types)) {
 			pkgName = ", " + jsString(n)
 		}
-		w.ln("%sconst %s$type: $rt.Type = /* @__PURE__ */ $rt.defined(%s, %s, () => {", pe.tab.mark(tn.Pos()), name, pkgPath, jsString(tn.Name()))
+		w.ln("%sconst %s$type = /* @__PURE__ */ $rt.defined(%s, %s, () => {", pe.tab.mark(tn.Pos()), name, pkgPath, jsString(tn.Name()))
 		w.indent++
 		w.ln("$rt.setUnderlying(%s$type, %s, %s);", name, under, ctor)
 		pe.methodTables(w, name+"$type", named, tpScope{})
@@ -70,7 +70,7 @@ func (pe *pkgEmitter) emitNamedType(tn *types.TypeName) {
 		// Named apart from the type's own parameters, which may shadow them.
 		n := "$F_" + p.Obj().Name()
 		tp.names[p] = n
-		params = append(params, n+": $rt.Type")
+		params = append(params, n)
 	}
 	if g := pe.localGen[tn]; g > 0 {
 		if genericExtra == "" {
@@ -82,10 +82,10 @@ func (pe *pkgEmitter) emitNamedType(tn *types.TypeName) {
 		p := named.TypeParams().At(i)
 		n := "$T_" + p.Obj().Name()
 		tp.names[p] = n
-		params = append(params, n+": $rt.Type")
+		params = append(params, n)
 	}
 	w := pe.phase1
-	w.ln("%sconst %s$type = /* @__PURE__ */ $rt.generic(%s, %s, (t: $rt.Type, %s) => {", pe.tab.mark(tn.Pos()), name, pkgPath, jsString(tn.Name()), strings.Join(params, ", "))
+	w.ln("%sconst %s$type = /* @__PURE__ */ $rt.generic(%s, %s, (t, %s) => {", pe.tab.mark(tn.Pos()), name, pkgPath, jsString(tn.Name()), strings.Join(params, ", "))
 	w.indent++
 	var under string
 	if isStruct {
@@ -220,13 +220,13 @@ func (pe *pkgEmitter) methodWrapper(T types.Type, sel *types.Selection, tp tpSco
 	n := fn.Signature().Params().Len()
 	var ps, as []string
 	for i := 0; i < n; i++ {
-		ps = append(ps, fmt.Sprintf(", a%d: any", i))
+		ps = append(ps, fmt.Sprintf(", a%d", i))
 		as = append(as, fmt.Sprintf("a%d", i))
 	}
 	params, argList := strings.Join(ps, ""), strings.Join(as, ", ")
 	recvT := fn.Signature().Recv().Type()
 	if isIface(recvT) {
-		return "(r: any" + params + ") => " + icallExpr(recv, jsString(methodKey(fn)), argList, n)
+		return "(r" + params + ") => " + icallExpr(recv, jsString(methodKey(fn)), argList, n)
 	}
 	_, wantPtr := recvT.(*types.Pointer)
 	base, havePtr := derefType(cur)
@@ -249,7 +249,7 @@ func (pe *pkgEmitter) methodWrapper(T types.Type, sel *types.Selection, tp tpSco
 	if argList != "" {
 		argList = ", " + argList
 	}
-	return fmt.Sprintf("(r: any%s) => (%s as any)(%s%s%s)", params, pe.methodFuncName(fn), args, recv, argList)
+	return fmt.Sprintf("(r%s) => %s(%s%s%s)", params, pe.methodFuncName(fn), args, recv, argList)
 }
 
 // recvTypeArgs returns "d1, d2, " for the type arguments of a generic
@@ -295,43 +295,23 @@ func (pe *pkgEmitter) methodFuncName(fn *types.Func) string {
 func (pe *pkgEmitter) emitStructClass(name string, s *types.Struct, named *types.Named, generic bool) {
 	w := newWriter(pe.tab)
 	tp := tpScope{}
-	tparams := ""
-	self := name // the class type
-	if generic {
-		var ps, names []string
-		for i := 0; i < named.TypeParams().Len(); i++ {
-			p := named.TypeParams().At(i)
-			ps = append(ps, jsName(p.Obj().Name()))
-			names = append(names, jsName(p.Obj().Name()))
-			if tp.ts == nil {
-				tp.ts = map[*types.TypeParam]bool{}
-			}
-			tp.ts[p] = true
-		}
-		if len(ps) > 0 {
-			tparams = "<" + strings.Join(ps, ", ") + ">"
-			self = name + "<" + strings.Join(names, ", ") + ">"
-		}
-	}
-	w.ln("class %s%s {", name, tparams)
+	w.ln("class %s {", name)
 	w.indent++
 	var params, assigns, clones, sets []string
 	for i := 0; i < s.NumFields(); i++ {
 		f := s.Field(i)
 		prop := fieldProp(s, i)
-		ft := pe.tsType(f.Type(), tp)
-		// declare: a type only. A class field (prop: T;) would be defined as
-		// undefined before the constructor runs, which makes V8 keep every field
-		// as a tagged value, boxing each float64 store.
-		w.ln("declare %s: %s;", prop, ft)
-		params = append(params, fmt.Sprintf("%s: %s", "$"+prop, ft))
+		// No class field declarations: a class field (prop;) would be defined
+		// as undefined before the constructor runs, which makes V8 keep every
+		// field as a tagged value, boxing each float64 store.
+		params = append(params, "$"+prop)
 		assigns = append(assigns, fmt.Sprintf("this.%s = $%s;", prop, prop))
 		src, dst := "this."+prop, "o."+prop
 		switch {
 		case zeroLenArray(f.Type()):
 			clones = append(clones, src) // nothing to copy ($rt.noElems)
 		case hasTypeParam(f.Type()):
-			ftDesc := fmt.Sprintf("$t!.fields[%d].type", i)
+			ftDesc := fmt.Sprintf("$t.fields[%d].type", i)
 			clones = append(clones, fmt.Sprintf("$rt.copy(%s, %s)", ftDesc, src))
 			sets = append(sets, fmt.Sprintf("this.%s = $rt.copy(%s, %s);", prop, ftDesc, dst))
 		case isAggregate(f.Type()):
@@ -347,7 +327,6 @@ func (pe *pkgEmitter) emitStructClass(name string, s *types.Struct, named *types
 			}
 		case named != nil && pe.ownedField(s, i):
 			// A copy gets a header of its own (owned.go).
-			w.ln("declare %s$own: boolean;", prop)
 			assigns = append(assigns, fmt.Sprintf("this.%s$own = false;", prop))
 			clones = append(clones, "$rt.sliceHeader("+src+")")
 			sets = append(sets, fmt.Sprintf("this.%s = $rt.sliceHeader(%s);", prop, dst))
@@ -358,8 +337,8 @@ func (pe *pkgEmitter) emitStructClass(name string, s *types.Struct, named *types
 	}
 	w.ln("constructor(%s) { %s }", strings.Join(params, ", "), strings.Join(assigns, " "))
 	if named == nil || !pe.uncopied()[named.Origin().Obj()] {
-		w.ln("$clone($t?: $rt.Type): %s { return new %s(%s); }", self, name, strings.Join(clones, ", "))
-		w.ln("$set(o: %s, $t?: $rt.Type): void { %s }", self, strings.Join(sets, " "))
+		w.ln("$clone($t) { return new %s(%s); }", name, strings.Join(clones, ", "))
+		w.ln("$set(o, $t) { %s }", strings.Join(sets, " "))
 	}
 	// The exported methods of the entry package's types are JS methods,
 	// through the export wrappers (jsexport.go). Other packages' types have
@@ -379,29 +358,25 @@ func (pe *pkgEmitter) emitStructClass(name string, s *types.Struct, named *types
 				for j := 0; j < sig.Params().Len(); j++ {
 					a := fmt.Sprintf("a%d", j)
 					if sig.Variadic() && j == sig.Params().Len()-1 {
-						params = append(params, "..."+a+": "+pe.jsTS(sig.Params().At(j).Type().(*types.Slice).Elem(), true, nil)+"[]")
+						params = append(params, "..."+a)
 						args = append(args, "..."+a)
 						continue
 					}
-					params = append(params, a+": "+pe.jsTS(sig.Params().At(j).Type(), true, nil))
+					params = append(params, a)
 					args = append(args, a)
 				}
-				ret := pe.exportResultTS(sig, pe.prog.IsAsync(fn))
-				// A property for TypeScript; the method is set in $jsm
-				// (emitJSMethods).
-				w.ln("declare %s: (%s) => %s;", jsPropName(fn.Name()), strings.Join(params, ", "), ret)
-				pe.jsMethods = append(pe.jsMethods, fmt.Sprintf("(%s.prototype as any)[%s] = function (%s) { return %s(%s); };", name, jsString(fn.Name()),
-					strings.Join(append([]string{"this: any"}, params...), ", "), pe.wrapperName(pe.methodFuncName(fn)), strings.Join(append([]string{"this"}, args...), ", ")))
+				// The method is set in $jsm (emitJSMethods).
+				pe.jsMethods = append(pe.jsMethods, fmt.Sprintf("%s.prototype[%s] = function (%s) { return %s(%s); };", name, jsString(fn.Name()),
+					strings.Join(params, ", "), pe.wrapperName(pe.methodFuncName(fn)), strings.Join(append([]string{"this"}, args...), ", ")))
 				continue
 			}
 			var params, args []string
 			for j := 0; j < sig.Params().Len(); j++ {
 				a := fmt.Sprintf("a%d", j)
-				params = append(params, a+": "+pe.tsType(sig.Params().At(j).Type(), tp))
+				params = append(params, a)
 				args = append(args, a)
 			}
-			ret := pe.resultTSType(sig, tp, pe.prog.IsAsync(fn))
-			w.ln("%s(%s): %s { return %s(%s); }", jsPropName(fn.Name()), strings.Join(params, ", "), ret, pe.methodFuncName(fn), strings.Join(append([]string{"this"}, args...), ", "))
+			w.ln("%s(%s) { return %s(%s); }", jsPropName(fn.Name()), strings.Join(params, ", "), pe.methodFuncName(fn), strings.Join(append([]string{"this"}, args...), ", "))
 		}
 	}
 	w.indent--
@@ -412,20 +387,15 @@ func (pe *pkgEmitter) emitStructClass(name string, s *types.Struct, named *types
 			// struct class, with t and v on its prototype.
 			w.ln("class %s {", b.name)
 			w.indent++
-			w.ln("declare t: $rt.Type;")
-			w.ln("declare v: any;")
-			for _, p := range params {
-				w.ln("declare %s;", strings.TrimPrefix(p, "$"))
-			}
 			w.ln("constructor(%s) { %s }", strings.Join(params, ", "), strings.Join(assigns, " "))
 			var moves []string
 			for i := 0; i < s.NumFields(); i++ {
 				moves = append(moves, "o."+fieldProp(s, i))
 			}
-			w.ln("static $of(o: %s): %s { return new %s(%s); }", name, b.name, b.name, strings.Join(moves, ", "))
+			w.ln("static $of(o) { return new %s(%s); }", b.name, strings.Join(moves, ", "))
 			// The type's initializer, which registers the box, is kept with
 			// the box by bundlers through this reference.
-			w.ln("static $t(): $rt.Type { return %s$type; }", name)
+			w.ln("static $t() { return %s$type; }", name)
 			w.indent--
 			w.ln("}")
 		}
@@ -510,7 +480,7 @@ func (pe *pkgEmitter) emitFuncDecl(file *ast.File, fd *ast.FuncDecl) {
 	if sym, ok := pe.prog.linkPulls[fn]; ok && fd.Body == nil {
 		// A //go:linkname pull: call the function providing sym.
 		deferrable := sig.Results().Len() == 0
-		w.ln("%sfunction %s(...a: any[]): any { return $rt.linkCall(%s, a, %v); }", pe.tab.mark(fd.Pos()), name, jsString(sym), deferrable)
+		w.ln("%sfunction %s(...a) { return $rt.linkCall(%s, a, %v); }", pe.tab.mark(fd.Pos()), name, jsString(sym), deferrable)
 		return
 	}
 	if fd.Body == nil || pe.std && natives.Override(fn.FullName()) {
@@ -524,35 +494,26 @@ func (pe *pkgEmitter) emitFuncDecl(file *ast.File, fd *ast.FuncDecl) {
 			pe.errorf(fd.Pos(), "function %s has no Go body and no native implementation", fn.FullName())
 		}
 		pe.usesNatives = true
-		// Type parameters are declared (unused) so calls may pass TS
-		// type arguments like any other generic function.
-		generics := ""
-		if tps := fn.Signature().TypeParams(); tps.Len() > 0 {
-			var ns []string
-			for i := 0; i < tps.Len(); i++ {
-				ns = append(ns, "_"+jsName(tps.At(i).Obj().Name()))
-			}
-			generics = "<" + strings.Join(ns, ", ") + ">"
-		}
+		generic := fn.Signature().TypeParams().Len() > 0
 		native := goesmruntime.NativeName(fn.FullName())
 		// A native returns several results in an array (see multiResult).
 		open, close := "", ""
 		if fn.Signature().Results().Len() > 1 && !pe.prog.IsAsync(fn) {
 			open, close = "$rt.untuple(", ")"
 		}
-		if generics != "" || fn.Signature().Recv() != nil {
+		if generic || fn.Signature().Recv() != nil {
 			// Callers also pass type dictionaries (and a receiver).
-			w.ln("%sfunction %s%s(...a: any[]): any { return %s($natives.%s as any)(...a)%s; }", pe.tab.mark(fd.Pos()), name, generics, open, native, close)
+			w.ln("%sfunction %s(...a) { return %s$natives.%s(...a)%s; }", pe.tab.mark(fd.Pos()), name, open, native, close)
 			return
 		}
 		// A plain function forwards its parameters one by one, which V8
 		// inlines (math.Sqrt is Math.sqrt), unlike a rest parameter and spread.
 		var ps, as []string
 		for i := 0; i < fn.Signature().Params().Len(); i++ {
-			ps = append(ps, fmt.Sprintf("a%d: any", i))
+			ps = append(ps, fmt.Sprintf("a%d", i))
 			as = append(as, fmt.Sprintf("a%d", i))
 		}
-		w.ln("%sfunction %s(%s): any { return %s($natives.%s as any)(%s)%s; }", pe.tab.mark(fd.Pos()), name, strings.Join(ps, ", "), open, native, strings.Join(as, ", "), close)
+		w.ln("%sfunction %s(%s) { return %s$natives.%s(%s)%s; }", pe.tab.mark(fd.Pos()), name, strings.Join(ps, ", "), open, native, strings.Join(as, ", "), close)
 		return
 	}
 	pe.emitFuncBody(w, file, fd, fn, name, nil)
@@ -589,14 +550,12 @@ func (pe *pkgEmitter) emitFuncBody(w *writer, file *ast.File, fd *ast.FuncDecl, 
 	fe.syncOnly = pe.prog.SyncOnly(fn)
 
 	var params []string
-	var tsParams []string
 	addTP := func(list *types.TypeParamList) {
 		for i := 0; list != nil && i < list.Len(); i++ {
 			p := list.At(i)
 			n := fe.declareName("$T_" + p.Obj().Name())
 			fe.tp = fe.tp.with(p, n)
-			params = append(params, n+": $rt.Type")
-			tsParams = append(tsParams, jsName(p.Obj().Name()))
+			params = append(params, n)
 		}
 	}
 	addTP(sig.RecvTypeParams())
@@ -607,28 +566,20 @@ func (pe *pkgEmitter) emitFuncBody(w *writer, file *ast.File, fd *ast.FuncDecl, 
 	}
 	params = append(params, fe.paramList(recvField, sig.Recv())...)
 	params = append(params, fe.paramList(fd.Type.Params, nil)...)
-	ret := fe.resultTSType(sig, fe.async)
 	asyncKw := ""
 	if fe.async {
 		asyncKw = "async "
 	}
-	generics := ""
-	if len(tsParams) > 0 {
-		generics = "<" + strings.Join(tsParams, ", ") + ">"
-	}
-	w.ln("%s%sfunction %s%s(%s): %s {", pe.tab.mark(fd.Pos()), asyncKw, name, generics, strings.Join(params, ", "), ret)
+	w.ln("%s%sfunction %s(%s) {", pe.tab.mark(fd.Pos()), asyncKw, name, strings.Join(params, ", "))
 	w.indent++
 	pe.byteBools, pe.byteBoolMakes = byteBools(pe.info, fd.Body)
 	pe.inBounds, pe.hdrLoops = inBoundsIndices(pe.info, fd.Body)
 	pe.scalar = scalarRangeVars(pe.info, fd.Body)
 	pe.split = split64Vars(pe.info, fd.Body, pe.prog.boxed)
-	pe.strBytes, pe.strMarshal = stringBytesVars(pe.info, fd.Body, pe.prog.boxed, fe.callBlocks)
-	pe.freshIfaces = freshIfaceVars(pe.info, fd.Body)
 	pe.owned = pe.findOwnedSlices(fd)
 	fe.funcBody(fd.Recv, fd.Type, fd.Body, sig)
 	pe.byteBools, pe.byteBoolMakes, pe.inBounds, pe.hdrLoops, pe.split, pe.scalar = nil, nil, nil, nil, nil, nil
 	pe.owned = nil
-	pe.strBytes, pe.strMarshal, pe.freshIfaces = nil, nil, nil
 	w.indent--
 	w.ln("}")
 }

@@ -15,10 +15,13 @@ import (
 // Go object in a declaration has one unique JS name (Go's shadowing never
 // has to be reproduced with JS scoping rules).
 type funcEmitter struct {
-	pe   *pkgEmitter
-	info *types.Info
-	w    *writer
-	file *ast.File
+	// tupleTemps are the temporaries holding the several values of a call or
+	// a comma-ok form (markTuple): discard drops reads of their elements.
+	tupleTemps map[string]bool
+	pe         *pkgEmitter
+	info       *types.Info
+	w          *writer
+	file       *ast.File
 
 	names    map[types.Object]string
 	used     map[string]bool
@@ -213,7 +216,6 @@ func (fe *funcEmitter) plainZero(t types.Type) (string, bool) {
 	}
 	return fe.zero(t), true
 }
-func (fe *funcEmitter) ts(t types.Type) string { return fe.pe.tsType(t, fe.tp) }
 
 // paramList declares parameters and returns their JS declarations.
 func (fe *funcEmitter) paramList(fields *ast.FieldList, recv *types.Var) []string {
@@ -222,16 +224,12 @@ func (fe *funcEmitter) paramList(fields *ast.FieldList, recv *types.Var) []strin
 		return nil
 	}
 	for _, f := range fields.List {
-		t := fe.info.TypeOf(f.Type)
-		if ell, ok := f.Type.(*ast.Ellipsis); ok {
-			t = types.NewSlice(fe.info.TypeOf(ell.Elt))
-		}
 		if len(f.Names) == 0 {
 			name := fe.declareName("$p")
 			if recv != nil {
 				fe.names[recv] = name
 			}
-			out = append(out, name+": "+fe.ts(t))
+			out = append(out, name)
 			continue
 		}
 		for _, id := range f.Names {
@@ -242,14 +240,10 @@ func (fe *funcEmitter) paramList(fields *ast.FieldList, recv *types.Var) []strin
 			} else {
 				name = fe.declare(obj)
 			}
-			out = append(out, name+": "+fe.ts(t))
+			out = append(out, name)
 		}
 	}
 	return out
-}
-
-func (fe *funcEmitter) resultTSType(sig *types.Signature, async bool) string {
-	return fe.pe.resultTSType(sig, fe.tp, async)
 }
 
 // regResults reports whether the function being lowered returns several
@@ -258,34 +252,10 @@ func (fe *funcEmitter) regResults() bool {
 	return !fe.async && fe.sig != nil && fe.sig.Results().Len() > 1
 }
 
-// resultTSType is the TypeScript result type of a function: void, the
-// type, or for several results the type of the first (the others are in
-// the result registers, see multiResult), or of a Promise for an async
-// function, which resolves to a tuple of several results.
-func (pe *pkgEmitter) resultTSType(sig *types.Signature, tp tpScope, async bool) string {
-	var ret string
-	switch n := sig.Results().Len(); {
-	case n == 0:
-		ret = "void"
-	case n == 1 || !async:
-		ret = pe.tsType(sig.Results().At(0).Type(), tp)
-	default:
-		var ts []string
-		for i := 0; i < n; i++ {
-			ts = append(ts, pe.tsType(sig.Results().At(i).Type(), tp))
-		}
-		ret = "[" + strings.Join(ts, ", ") + "]"
-	}
-	if async {
-		return "Promise<" + ret + ">"
-	}
-	return ret
-}
-
 // multiResult is the return value of a function with the results vals,
 // expressions that do not call Go code: an async function resolves to an
 // array of them; any other function returns the first and leaves the
-// others in the result registers $rt.$R (runtime/src/results.ts), r1 for
+// others in the result registers $rt.$R (runtime/src/results.js), r1 for
 // the second and so on, which its caller reads right after the call. V8
 // cannot optimize away the array of a call it does not inline.
 func multiResult(vals []string, async bool) string {
@@ -303,7 +273,8 @@ func multiResult(vals []string, async bool) string {
 			fmt.Fprintf(&b, "%s = %s, ", r, v)
 		}
 	}
-	b.WriteString(vals[0] + ")")
+	b.WriteString(vals[0])
+	b.WriteString(")")
 	return b.String()
 }
 
@@ -482,7 +453,7 @@ func (fe *funcEmitter) funcBody(recvList *ast.FieldList, ftype *ast.FuncType, bo
 			vs = append([]string{fe.ir}, vs...)
 		}
 		if len(vs) > 0 {
-			w.ln("var %s: any; // hoisted", strings.Join(vs, ": any, "))
+			w.ln("var %s; // hoisted", strings.Join(vs, ", "))
 		}
 	}()
 	if fe.async && fe.pe.prog.TracksGoroutines {
@@ -497,7 +468,7 @@ func (fe *funcEmitter) funcBody(recvList *ast.FieldList, ftype *ast.FuncType, bo
 			for _, id := range f.Names {
 				if v, ok := fe.info.Defs[id].(*types.Var); ok && fe.boxed(v) {
 					n := fe.nameOf(v)
-					w.ln("%s = $rt.cell(%s) as any;", n, n)
+					w.ln("%s = $rt.cell(%s);", n, n)
 				}
 			}
 		}
@@ -506,7 +477,7 @@ func (fe *funcEmitter) funcBody(recvList *ast.FieldList, ftype *ast.FuncType, bo
 	box(ftype.Params)
 	if fe.containsRecover(body) {
 		// Whether this call is the deferred call itself, the one frame in
-		// which recover() recovers (see recover in runtime/src/panic.ts).
+		// which recover() recovers (see recover in runtime/src/panic.js).
 		w.ln("const $rf = $rt.recoverFrame(%s);", jsString(fe.recoverTok))
 	}
 	// A value receiver is a copy in Go; copy only if the body could tell.
@@ -543,33 +514,24 @@ func (fe *funcEmitter) funcBody(recvList *ast.FieldList, ftype *ast.FuncType, bo
 			}
 			init := fe.zero(r.Type())
 			ref := n
-			tsT := fe.ts(r.Type())
 			if fe.boxed(r) {
 				init = "$rt.cell(" + init + ")"
 				ref = n + ".v"
-				tsT = "$rt.Cell<" + tsT + ">"
 			}
-			w.ln("let %s: %s = %s;", n, tsT, init)
+			w.ln("let %s = %s;", n, init)
 			fe.results = append(fe.results, ref)
 			fe.resultTs = append(fe.resultTs, r.Type())
 		}
 	}
 	if !fe.hasDefer {
 		fe.stmts(body.List)
-		if sig.Results().Len() > 0 && fe.mayFallOff(body.List) {
-			// go/types guarantees a terminating statement; TypeScript's
-			// flow analysis cannot always see it (a switch or type switch
-			// whose every case returns).
-			// globalThis: the package may declare its own Error.
-			w.ln("throw new globalThis.Error(\"goesm: unreachable\");")
-		}
 		return
 	}
 	if fe.simpleDefer(body) {
 		// One deferred call that cannot recover: a try statement runs it
-		// (deferReturn and deferThrow in runtime/src/panic.ts).
+		// (deferReturn and deferThrow in runtime/src/panic.js).
 		fe.deferVar = true
-		w.ln("let $df: (() => unknown) | null = null;")
+		w.ln("let $df = null;")
 		if containsReturn(body) {
 			w.ln("$body: try {")
 		} else {
@@ -683,11 +645,10 @@ func (fe *funcEmitter) funcLit(lit *ast.FuncLit) string {
 	params := c.paramList(lit.Type.Params, nil)
 	c.funcBody(nil, lit.Type, lit.Body, sig)
 	prefix := ""
-	ret := c.resultTSType(sig, c.async)
 	if c.async {
 		prefix = "async "
 	}
-	f := fmt.Sprintf("%s%s(%s): %s => {\n%s%s}", fe.mark(lit), prefix, strings.Join(params, ", "), ret, w.String(), strings.Repeat("  ", fe.w.indent))
+	f := fmt.Sprintf("%s%s(%s) => {\n%s%s}", fe.mark(lit), prefix, strings.Join(params, ", "), w.String(), strings.Repeat("  ", fe.w.indent))
 	if gen := fe.seqGenerator(lit, sig); gen != "" {
 		return "$rt.withSeqGen(" + f + ", " + gen + ")"
 	}
@@ -701,82 +662,10 @@ var simpleRef = regexp.MustCompile(`^[\w$]+!?(\.[\w$]+!?)*$`)
 // jsLiteral matches numeric and string literals, which never change.
 var jsLiteral = regexp.MustCompile(`^(\(?-?[0-9][0-9a-fA-Fxob._e+-]*\)?|"([^"\\]|\\.)*")$`)
 
-// stable returns s, or a temporary holding s if s is not a plain reference.
-func (fe *funcEmitter) stable(s string) string {
-	if simpleRef.MatchString(stripMarks(s)) {
-		return s
-	}
-	t := fe.tmp()
-	// Temporaries are internal: typed any so that a constant tag or an
-	// untyped tuple does not narrow what later code may do with them.
-	fe.w.ln("const %s: any = %s;", t, s)
-	return t
-}
-
 func (fe *funcEmitter) forceTmp(s string) string {
 	t := fe.tmp()
-	// Temporaries are internal: typed any so that a constant tag or an
-	// untyped tuple does not narrow what later code may do with them.
-	fe.w.ln("const %s: any = %s;", t, s)
+	fe.w.ln("const %s = %s;", t, s)
 	return t
-}
-
-// mayFallOff reports whether TypeScript may consider the end of a lowered
-// function body reachable although Go's terminating-statement rule holds:
-// the body does not end in a return, a panic call or an infinite for loop.
-func (fe *funcEmitter) mayFallOff(list []ast.Stmt) bool {
-	if len(list) == 0 {
-		return true
-	}
-	switch s := list[len(list)-1].(type) {
-	case *ast.ReturnStmt:
-		return false
-	case *ast.ForStmt:
-		return s.Cond != nil
-	case *ast.ExprStmt:
-		if call, ok := unparen(s.X).(*ast.CallExpr); ok {
-			if id, ok := unparen(call.Fun).(*ast.Ident); ok {
-				if b, ok := fe.info.Uses[id].(*types.Builtin); ok && b.Name() == "panic" {
-					return false
-				}
-			}
-		}
-	case *ast.BlockStmt:
-		return fe.mayFallOff(s.List)
-	case *ast.IfStmt:
-		return s.Else == nil || fe.mayFallOff(s.Body.List) || fe.mayFallOff([]ast.Stmt{s.Else})
-	case *ast.SwitchStmt:
-		return !fe.jsSwitchEnds(s, "")
-	case *ast.LabeledStmt:
-		if sw, ok := s.Stmt.(*ast.SwitchStmt); ok {
-			return !fe.jsSwitchEnds(sw, s.Label.Name)
-		}
-	}
-	return true
-}
-
-// jsSwitchEnds reports whether s, lowered to a JS switch on its tag
-// (switchStmt), never completes normally in JS's eyes: it has a default
-// clause, every clause returns or falls through to the next, and no break
-// leaves it.
-func (fe *funcEmitter) jsSwitchEnds(s *ast.SwitchStmt, label string) bool {
-	if !fe.directSwitch(s) {
-		return false
-	}
-	def := false
-	for i, cl := range s.Body.List {
-		cc := cl.(*ast.CaseClause)
-		def = def || cc.List == nil
-		if n := len(cc.Body); n > 0 && i < len(s.Body.List)-1 {
-			if b, ok := cc.Body[n-1].(*ast.BranchStmt); ok && b.Tok == token.FALLTHROUGH {
-				continue
-			}
-		}
-		if fe.mayFallOff(cc.Body) {
-			return false
-		}
-	}
-	return def && !breaks(s, label, true)
 }
 
 // recvExpr lowers a receive from ch to a [value, ok] pair.

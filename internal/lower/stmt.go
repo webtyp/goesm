@@ -306,7 +306,7 @@ func (fe *funcEmitter) declStmt(s *ast.DeclStmt) {
 			}
 		default: // tuple: f() or a comma-ok form (v, ok = m[k], <-ch, x.(T))
 			e, tt, regs := fe.multiSrc(vs.Values[0])
-			t := fe.forceTmp(e)
+			t := fe.markTuple(fe.forceTmp(e))
 			for i, v := range vars {
 				fe.defineVar(m, v, fe.tupleValue(vs.Values[0], tupleElem(t, i, regs), tupleAt(tt, i), v.Type()))
 			}
@@ -329,14 +329,10 @@ func (fe *funcEmitter) defineVar(m string, v *types.Var, init string) {
 		return
 	}
 	if fe.boxed(v) {
-		fe.w.ln("%slet %s: $rt.Cell<%s> = $rt.cell(%s);", m, n, fe.ts(v.Type()), init)
+		fe.w.ln("%slet %s = $rt.cell(%s);", m, n, init)
 		return
 	}
-	ts := fe.ts(v.Type())
-	if fe.pe.strBytes[v] {
-		ts = "string"
-	}
-	fe.w.ln("%slet %s: %s = %s;", m, n, ts, init)
+	fe.w.ln("%slet %s = %s;", m, n, init)
 }
 
 func tupleAt(t types.Type, i int) types.Type {
@@ -438,7 +434,7 @@ func (fe *funcEmitter) assign(s *ast.AssignStmt) {
 			}
 		}
 		src, tt, regs := fe.multiSrc(s.Rhs[0])
-		tmp := fe.forceTmp(m + src)
+		tmp := fe.markTuple(fe.forceTmp(m + src))
 		for i, l := range s.Lhs {
 			if isBlank(l) {
 				continue
@@ -599,13 +595,23 @@ func (fe *funcEmitter) assignOne(tok token.Token, l ast.Expr, val, m string) {
 // tupleIndex matches a lowered read of one element of a tuple value.
 var tupleIndex = regexp.MustCompile(`^(.*)\[\d+\]$`)
 
+// markTuple records t as a temporary holding several values and returns it.
+func (fe *funcEmitter) markTuple(t string) string {
+	if fe.tupleTemps == nil {
+		fe.tupleTemps = map[string]bool{}
+	}
+	fe.tupleTemps[t] = true
+	return t
+}
+
 // discard evaluates a lowered value assigned to the blank identifier. Reads
 // without effects (a variable, a literal, an element of a tuple held in a
-// temporary) are dropped; for `_ = (call)[i]` only the call is kept.
+// temporary) are dropped; for `_ = (call)[i]` only the call is kept. An
+// index of anything else stays: p[i] panics when p is a nil pointer.
 func (fe *funcEmitter) discard(m, val string) {
 	v := stripMarks(val)
 	if g := tupleIndex.FindStringSubmatch(v); g != nil {
-		if jsIdent.MatchString(g[1]) {
+		if fe.tupleTemps[g[1]] {
 			return
 		}
 		if inner, ok := parenthesized(g[1]); ok {
@@ -941,10 +947,10 @@ func (fe *funcEmitter) forStmt(s *ast.ForStmt, label string) {
 			val := fe.valueOf(as.Rhs[i], v.Type())
 			n := fe.declare(v)
 			if fe.boxed(v) {
-				decls = append(decls, fmt.Sprintf("%s: $rt.Cell<%s> = $rt.cell(%s)", n, fe.ts(v.Type()), val))
+				decls = append(decls, fmt.Sprintf("%s = $rt.cell(%s)", n, val))
 				renew = append(renew, fmt.Sprintf("%s = $rt.cell(%s)", n, fe.pe.copyExpr(n+".v", v.Type(), fe.tp)))
 			} else {
-				decls = append(decls, fmt.Sprintf("%s: %s = %s", n, fe.ts(v.Type()), val))
+				decls = append(decls, fmt.Sprintf("%s = %s", n, val))
 				if isAggregate(v.Type()) { // the next iteration gets its own copy
 					renew = append(renew, fmt.Sprintf("%s = %s", n, fe.pe.copyExpr(n, v.Type(), fe.tp)))
 				}
@@ -1172,7 +1178,7 @@ func (fe *funcEmitter) rangeLoop(s *ast.RangeStmt, label string) {
 		} else {
 			sl, n := fe.tmp(), fe.tmp()
 			w.ln("%s%sfor (let %s = %s, %s = 0, %s = %s === null ? 0 : %s.$length; %s < %s; %s++) {", m, lp, sl, fe.expr(s.X), i, n, sl, sl, i, n, i)
-			elem = fmt.Sprintf("%s!.$array[%s!.$offset + %s]", sl, sl, i)
+			elem = fmt.Sprintf("%s.$array[%s.$offset + %s]", sl, sl, i)
 		}
 		w.indent++
 		val := ""
@@ -1338,17 +1344,15 @@ func (fe *funcEmitter) rangeFunc(s *ast.RangeStmt, label string, sig *types.Sign
 	}
 	returns := containsReturn(s.Body)
 	if returns {
-		w.ln("%slet %s = 0, %s: any, %s = 0;", fe.mark(s), rf.ret, rf.retv, rf.state)
+		w.ln("%slet %s = 0, %s, %s = 0;", fe.mark(s), rf.ret, rf.retv, rf.state)
 	} else {
 		w.ln("%slet %s = 0, %s = 0;", fe.mark(s), rf.ret, rf.state)
 	}
 	var decls []string
-	for i, p := range params {
-		decls = append(decls, p+": "+fe.ts(ptypes[i]))
-	}
-	call := fmt.Sprintf("%s((%s): boolean => {", fe.expr(s.X), strings.Join(decls, ", "))
+	decls = append(decls, params...)
+	call := fmt.Sprintf("%s((%s) => {", fe.expr(s.X), strings.Join(decls, ", "))
 	if async {
-		call = fmt.Sprintf("%s(async (%s): Promise<boolean> => {", fe.expr(s.X), strings.Join(decls, ", "))
+		call = fmt.Sprintf("%s(async (%s) => {", fe.expr(s.X), strings.Join(decls, ", "))
 	}
 	awaited := async || fe.pe.prog.RangeBlocks(fe.info, s)
 	if awaited {
@@ -1779,7 +1783,7 @@ func (fe *funcEmitter) typeSwitchStmt(s *ast.TypeSwitchStmt, label string) {
 				val = fmt.Sprintf("$rt.unboxAs(%s, %s)", fe.desc(t), xv)
 			} else if !isIface(t) {
 				if b, ok := t.(*types.Basic); !ok || b.Kind() != types.UntypedNil {
-					val = fe.pe.copyExpr(xv+"!.v", t, fe.tp)
+					val = fe.pe.copyExpr(xv+".v", t, fe.tp)
 				}
 			}
 		}
@@ -2090,7 +2094,7 @@ func (fe *funcEmitter) deferredCall(call *ast.CallExpr) string {
 						if isAggregate(base) {
 							set(f.X, fe.pe.copyExpr(v, base, fe.tp))
 						} else {
-							set(f.X, "$rt.cell<"+fe.ts(base)+">("+v+".v)")
+							set(f.X, "$rt.cell("+v+".v)")
 						}
 					case ptrRecv && !xPtr && !isAggregate(xt):
 						// address of a boxed variable is stable; evaluate lazily
@@ -2321,11 +2325,7 @@ func (fe *funcEmitter) gotoMachine(list []ast.Stmt) {
 		for _, v := range fe.declaredVars(s) {
 			n := fe.declare(v)
 			fe.hoisted[v] = true
-			if fe.boxed(v) {
-				w.ln("let %s!: $rt.Cell<%s>;", n, fe.ts(v.Type()))
-			} else {
-				w.ln("let %s!: %s;", n, fe.ts(v.Type()))
-			}
+			w.ln("let %s;", n)
 		}
 	}
 	w.ln("let %s = 0;", state)
@@ -2552,7 +2552,7 @@ func (fe *funcEmitter) defineFields(v *types.Var, x string, fields []int) {
 		f := st.Field(i)
 		n := fe.declareName(jsName(v.Name()) + "$" + jsName(f.Name()))
 		names[i] = n
-		fe.w.ln("let %s: %s = %s.%s;", n, fe.ts(f.Type()), x, fieldProp(st, i))
+		fe.w.ln("let %s = %s.%s;", n, x, fieldProp(st, i))
 	}
 	fe.fieldLocals[v] = names
 }

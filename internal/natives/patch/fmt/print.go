@@ -306,7 +306,7 @@ func fastFloat(v float64, size int, verb byte, prec int) string {
 
 // jsSprintf is Sprintf(format, a...) for the verbs %v %d %s %t %x %X %f
 // %F of strings, booleans, integers and float64s, with a format parsed
-// once (runtime/src/fmt.ts); ok is false for anything else.
+// once (runtime/src/fmt.js); ok is false for anything else.
 func jsSprintf(format string, a []any) (s string, ok bool)
 
 // indexPercent is the index of the first % in s from index from on, or -1.

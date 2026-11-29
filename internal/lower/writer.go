@@ -5,8 +5,6 @@ import (
 	"go/token"
 	"strconv"
 	"strings"
-
-	"github.com/goesm-dev/goesm/internal/sourcemap"
 )
 
 // Source positions travel with generated code from the start. Expression
@@ -64,11 +62,11 @@ func (w *writer) write(s string) {
 		i := strings.IndexAny(s, "\x00\n")
 		if i < 0 {
 			w.buf.WriteString(s)
-			w.col += sourcemap.UTF16Len(s)
+			w.col += utf16Len(s)
 			return
 		}
 		w.buf.WriteString(s[:i])
-		w.col += sourcemap.UTF16Len(s[:i])
+		w.col += utf16Len(s[:i])
 		if s[i] == '\n' {
 			w.buf.WriteByte('\n')
 			w.line++
@@ -119,4 +117,18 @@ func stripMarks(s string) string {
 		j := strings.IndexByte(s[i:], markEnd)
 		s = s[:i] + s[i+j+1:]
 	}
+}
+
+// utf16Len is the length of s in UTF-16 code units, as JavaScript counts
+// columns; an invalid byte counts as one.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
 }

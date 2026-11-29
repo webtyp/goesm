@@ -11,10 +11,10 @@ import "syscall/js"
 // DOMException named "AbortError", say). A value that is not a Promise is
 // returned as it is, as JavaScript's await does.
 //
-// goesm imports the function below from await.ts, as a function that
+// goesm imports the function below from await.js, as a function that
 // blocks until the Promise settles (its body is for Go's js/wasm port).
 //
-//goesm:import "./await.ts" settle await
+//goesm:import "./await.js" settle await
 func Await(p js.Value) (js.Value, error) {
 	type result struct {
 		v   js.Value

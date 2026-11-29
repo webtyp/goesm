@@ -17,7 +17,7 @@ import (
 // build starts from (the entry package) through wrappers that convert the
 // arguments from JavaScript and the results to JavaScript, by the Go types
 // of the declaration, with the table //goesm:import uses the other way
-// round (runtime/src/jsabi.ts): a string is a JS string, a slice an array,
+// round (runtime/src/jsabi.js): a string is a JS string, a slice an array,
 // a struct a plain object. What has no plain JavaScript counterpart passes
 // as the Go value itself, a handle JavaScript gives back to Go: a pointer to
 // a struct type with methods, a non-empty interface, a channel. A final
@@ -143,7 +143,7 @@ func handleTypes(pkg *types.Package) []*types.Named {
 // no caller. Their
 // method tables list these methods, with their functions, and the runtime
 // gives such a handle its JS methods from its table (withJSMethods in
-// runtime/src/jsabi.ts). The methods are keyed by their origin.
+// runtime/src/jsabi.js). The methods are keyed by their origin.
 
 func (p *Program) anyHandleMethods() map[*types.Func]bool {
 	p.anyHandlesOnce.Do(func() {
@@ -187,7 +187,7 @@ func (p *Program) anyHandleMethods() map[*types.Func]bool {
 			}
 		}
 		// visit finds the handles JavaScript gets from a value of type t
-		// that goes to JavaScript (out) as goToJS (runtime/src/jsabi.ts)
+		// that goes to JavaScript (out) as goToJS (runtime/src/jsabi.js)
 		// converts it: itself and what its methods return, or the
 		// elements, keys and fields it converts, what a pointer that is
 		// not a handle points to, and what a function returns; and what a
@@ -565,15 +565,15 @@ func (pe *pkgEmitter) emitImportedHandleMethods() {
 			for j := 0; j < sig.Params().Len(); j++ {
 				a := fmt.Sprintf("a%d", j)
 				if sig.Variadic() && j == sig.Params().Len()-1 {
-					params = append(params, "..."+a+": any[]")
+					params = append(params, "..."+a)
 					args = append(args, "..."+a)
 					continue
 				}
-				params = append(params, a+": any")
+				params = append(params, a)
 				args = append(args, a)
 			}
-			pe.jsMethods = append(pe.jsMethods, fmt.Sprintf("(%s.prototype as any)[%s] = function (%s) { return %s(%s); };", class, jsString(fn.Name()),
-				strings.Join(append([]string{"this: any"}, params...), ", "), pe.wrapperName(name), strings.Join(append([]string{"this"}, args...), ", ")))
+			pe.jsMethods = append(pe.jsMethods, fmt.Sprintf("%s.prototype[%s] = function (%s) { return %s(%s); };", class, jsString(fn.Name()),
+				strings.Join(params, ", "), pe.wrapperName(name), strings.Join(append([]string{"this"}, args...), ", ")))
 		}
 	}
 }
@@ -617,18 +617,12 @@ func (pe *pkgEmitter) exportWrapper(fn *types.Func, name, exported string, async
 		p := fmt.Sprintf("a%d", i)
 		t := v.Type()
 		if sig.Variadic() && i == len(vars)-1 {
-			elem := t.(*types.Slice).Elem()
-			ps = append(ps, "..."+p+": "+pe.jsTS(elem, true, nil)+"[]")
+			ps = append(ps, "..."+p)
 			args = append(args, "$jsabi.argToGo("+pe.typeDesc(t, tpScope{})+", "+p+", $jsm)")
 			pe.usesJSABI = true
 			continue
 		}
-		ts := pe.jsTS(t, true, nil)
-		if i == 0 && sig.Recv() != nil && isHandleType(types.NewPointer(t)) {
-			// A value method of a handle's type is called on the handle.
-			ts = pe.structClass(t) + " | " + ts
-		}
-		ps = append(ps, p+": "+ts)
+		ps = append(ps, p)
 		args = append(args, pe.exportIn(t, p))
 	}
 	results := sig.Results()
@@ -672,11 +666,9 @@ func (pe *pkgEmitter) exportWrapper(fn *types.Func, name, exported string, async
 		}
 		conv = append(conv, pe.exportOut(results.At(i).Type(), x))
 	}
-	ret := pe.exportResultTS(sig, async)
-
 	w := pe.funcs
 	js := pe.wrapperName(name)
-	w.ln("%sfunction %s(%s): %s {", kw, js, strings.Join(ps, ", "), ret)
+	w.ln("%sfunction %s(%s) {", kw, js, strings.Join(ps, ", "))
 	w.indent++
 	if simple {
 		// One expression: V8 inlines name into the wrapper.
@@ -721,113 +713,7 @@ func (pe *pkgEmitter) exportWrapper(fn *types.Func, name, exported string, async
 	w.ln("}")
 	if exported != "" {
 		pe.export(js, exported)
-		if sig.Recv() == nil {
-			pe.dtsFuncs = append(pe.dtsFuncs, "export function "+exported+pe.dtsSignature(fn, async)+";")
-		}
 	}
-}
-
-// dtsSignature is the TypeScript signature of the export wrapper of fn in
-// the module's declaration file (moduleDTS), with the Go parameter names.
-func (pe *pkgEmitter) dtsSignature(fn *types.Func, async bool) string {
-	pe.dts = true
-	defer func() { pe.dts = false }()
-	sig := fn.Signature()
-	var ps []string
-	for i := 0; i < sig.Params().Len(); i++ {
-		v := sig.Params().At(i)
-		name := fmt.Sprintf("a%d", i)
-		if n := v.Name(); n != "" && n != "_" {
-			name = jsName(n)
-		}
-		if sig.Variadic() && i == sig.Params().Len()-1 {
-			ps = append(ps, "..."+name+": "+pe.jsTS(v.Type().(*types.Slice).Elem(), true, nil)+"[]")
-			continue
-		}
-		ps = append(ps, name+": "+pe.jsTS(v.Type(), true, nil))
-	}
-	return "(" + strings.Join(ps, ", ") + "): " + pe.exportResultTS(sig, async)
-}
-
-// moduleDTS is the declaration file of an entry package's module: what
-// JavaScript calls, the exported functions and the classes of the
-// package's handles with their methods, typed as the JS calling ABI
-// converts. It names no other module, so that gosfc can declare a go:
-// import with it.
-func (pe *pkgEmitter) moduleDTS() string {
-	if !pe.isEntry || pe.std || pe.dep {
-		return ""
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "// Code generated by goesm from Go package %s. DO NOT EDIT.\n", pe.pkg.PkgPath)
-	fmt.Fprintf(&b, "// The JavaScript calling ABI of its module (docs/js-exports.md).\n")
-	for _, n := range handleTypes(pe.pkg.Types) {
-		if n.Obj().Pkg() != pe.pkg.Types || n.TypeArgs().Len() > 0 {
-			continue
-		}
-		fmt.Fprintf(&b, "export class %s {\n  private constructor();\n", pe.structClass(n))
-		for _, fn := range handleMethods(n) {
-			fmt.Fprintf(&b, "  %s%s;\n", jsPropName(fn.Name()), pe.dtsSignature(fn, pe.prog.IsAsync(fn)))
-		}
-		b.WriteString("}\n")
-	}
-	for _, f := range pe.dtsFuncs {
-		b.WriteString(f + "\n")
-	}
-	return b.String()
-}
-
-// exportResultTS is the TypeScript result type of the export wrapper of a
-// function of signature sig.
-func (pe *pkgEmitter) exportResultTS(sig *types.Signature, async bool) string {
-	return pe.exportResultTSSeen(sig, async, nil)
-}
-
-// handleMethodsTS lists the TypeScript signatures of the methods of a handle
-// of type *n, from another package (see jsTS).
-func (pe *pkgEmitter) handleMethodsTS(n *types.Named, seen map[types.Type]bool) string {
-	sub := map[types.Type]bool{n: true}
-	for k := range seen {
-		sub[k] = true
-	}
-	var ms []string
-	for _, fn := range handleMethods(n) {
-		sig := fn.Signature()
-		var ps []string
-		for j := 0; j < sig.Params().Len(); j++ {
-			pt := sig.Params().At(j).Type()
-			if sig.Variadic() && j == sig.Params().Len()-1 {
-				ps = append(ps, fmt.Sprintf("...a%d: %s[]", j, pe.jsTS(pt.(*types.Slice).Elem(), true, sub)))
-				continue
-			}
-			ps = append(ps, fmt.Sprintf("a%d: %s", j, pe.jsTS(pt, true, sub)))
-		}
-		ms = append(ms, fmt.Sprintf("%s(%s): %s", jsPropName(fn.Name()), strings.Join(ps, ", "), pe.exportResultTSSeen(sig, pe.prog.IsAsync(fn), sub)))
-	}
-	return strings.Join(ms, "; ")
-}
-
-func (pe *pkgEmitter) exportResultTSSeen(sig *types.Signature, async bool, seen map[types.Type]bool) string {
-	var rts []string
-	for i := 0; i < sig.Results().Len(); i++ {
-		t := sig.Results().At(i).Type()
-		if i == sig.Results().Len()-1 && isErrorType(t) {
-			break
-		}
-		rts = append(rts, pe.jsTS(t, false, seen))
-	}
-	ret := "void"
-	switch len(rts) {
-	case 0:
-	case 1:
-		ret = rts[0]
-	default:
-		ret = "[" + strings.Join(rts, ", ") + "]"
-	}
-	if async && !(sig.Results().Len() == 1 && isHTTPHandler(sig.Results().At(0).Type())) {
-		ret = "Promise<" + ret + ">"
-	}
-	return ret
 }
 
 func isErrorType(t types.Type) bool {
@@ -907,7 +793,7 @@ func (pe *pkgEmitter) exportOut(t types.Type, x string) string {
 }
 
 // isHTTPHandler reports whether t is net/http's Handler, which JavaScript
-// receives as a fetch handler (runtime/src/http.ts): a function from a
+// receives as a fetch handler (runtime/src/http.js): a function from a
 // Request to the Promise of a Response, for Cloudflare Workers, Deno.serve,
 // Bun.serve and service workers.
 func isHTTPHandler(t types.Type) bool {
@@ -916,7 +802,7 @@ func isHTTPHandler(t types.Type) bool {
 }
 
 // isHandleType reports whether values of type t cross to JavaScript as Go
-// values (see isHandle in runtime/src/jsabi.ts): pointers to struct types
+// values (see isHandle in runtime/src/jsabi.js): pointers to struct types
 // with methods other than *time.Time, non-empty interfaces other than error,
 // channels, complex numbers and unsafe pointers. A pointer to any other type
 // is a handle in arguments only, and in results as its element.
@@ -937,208 +823,10 @@ func isHandleType(t types.Type) bool {
 }
 
 // isTimeType reports whether t is time.Time, which crosses to JavaScript as
-// a Date (isTime in runtime/src/jsabi.ts).
+// a Date (isTime in runtime/src/jsabi.js).
 func isTimeType(t types.Type) bool {
 	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time"
-}
-
-// jsTS is the TypeScript type JavaScript sees for a Go value of type t in
-// an exported function's parameter (in) or result. seen holds the named
-// types being rendered: a type defined in terms of itself is any at the
-// recursion.
-func (pe *pkgEmitter) jsTS(t types.Type, in bool, seen map[types.Type]bool) string {
-	t = types.Unalias(t)
-	if isJSValue(t) {
-		return "any"
-	}
-	if !in && isHTTPHandler(t) {
-		return "(request: Request, ...rest: any[]) => Promise<Response>"
-	}
-	if isTimeType(t) {
-		return "Date"
-	}
-	if _, ok := t.(*types.Named); ok {
-		if seen[t] {
-			return "any"
-		}
-		m := map[types.Type]bool{t: true}
-		for k := range seen {
-			m[k] = true
-		}
-		seen = m
-	}
-	if isHandleType(t) {
-		if p, ok := t.Underlying().(*types.Pointer); ok {
-			if n, ok := types.Unalias(p.Elem()).(*types.Named); ok && n.TypeArgs().Len() == 0 {
-				if pe.dts && n.Obj().Pkg() != pe.pkg.Types {
-					// A declaration file imports no other module: the
-					// handle is an object with its methods.
-					if seen[n] {
-						return "any"
-					}
-					if ms := pe.handleMethodsTS(n, seen); ms != "" {
-						return "{ " + ms + " } | null"
-					}
-					return "object | null"
-				}
-				c := pe.structClass(n)
-				if n.Obj().Pkg() != pe.pkg.Types && !seen[n] {
-					// The class's TypeScript type has no methods: the
-					// entry package adds them (emitImportedHandleMethods).
-					if ms := pe.handleMethodsTS(n, seen); ms != "" {
-						c = "(" + c + " & { " + ms + " })"
-					}
-				}
-				return c + " | null"
-			}
-			return "any"
-		}
-		if pe.dts {
-			return "unknown"
-		}
-		return pe.tsType(t, tpScope{})
-	}
-	if isErrorType(t) {
-		return "Error | null"
-	}
-	switch u := t.Underlying().(type) {
-	case *types.Basic:
-		switch {
-		case u.Info()&types.IsBoolean != 0:
-			return "boolean"
-		case u.Info()&types.IsString != 0:
-			return "string"
-		case isBigKind(u):
-			if in {
-				return "bigint | number"
-			}
-			return "bigint"
-		case u.Info()&types.IsNumeric != 0:
-			return "number"
-		}
-	case *types.Slice:
-		// A nil slice or map is an empty one in JavaScript; JavaScript may
-		// pass null for one.
-		if b, ok := u.Elem().Underlying().(*types.Basic); ok && b.Kind() == types.Uint8 {
-			if in {
-				return "Uint8Array | ArrayLike<number> | null"
-			}
-			return "Uint8Array"
-		}
-		return "Array<" + pe.jsTS(u.Elem(), in, seen) + ">" + orNull(in)
-	case *types.Array:
-		return "Array<" + pe.jsTS(u.Elem(), in, seen) + ">"
-	case *types.Map:
-		if b, ok := u.Key().Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
-			return "Record<string, " + pe.jsTS(u.Elem(), in, seen) + ">" + orNull(in)
-		}
-		return "Map<" + pe.jsTS(u.Key(), in, seen) + ", " + pe.jsTS(u.Elem(), in, seen) + ">" + orNull(in)
-	case *types.Struct:
-		return pe.jsStructTS(u, in, seen)
-	case *types.Pointer:
-		elem := pe.jsTS(u.Elem(), in, seen)
-		if elem == "any" {
-			return "any"
-		}
-		return elem + " | null"
-	case *types.Signature:
-		// A function goes the other way: its parameters come from the side
-		// that receives it.
-		var ps []string
-		for i := 0; i < u.Params().Len(); i++ {
-			pt := u.Params().At(i).Type()
-			if u.Variadic() && i == u.Params().Len()-1 {
-				ps = append(ps, fmt.Sprintf("...a%d: %s[]", i, pe.jsTS(pt.(*types.Slice).Elem(), !in, seen)))
-				continue
-			}
-			ps = append(ps, fmt.Sprintf("a%d: %s", i, pe.jsTS(pt, !in, seen)))
-		}
-		var rs []string
-		for i := 0; i < u.Results().Len(); i++ {
-			rt := u.Results().At(i).Type()
-			if i == u.Results().Len()-1 && isErrorType(rt) {
-				break
-			}
-			rs = append(rs, pe.jsTS(rt, in, seen))
-		}
-		ret := "void"
-		switch len(rs) {
-		case 0:
-		case 1:
-			ret = rs[0]
-		default:
-			ret = "[" + strings.Join(rs, ", ") + "]"
-		}
-		if !in {
-			// A Go function that blocks returns a Promise.
-			ret += " | Promise<" + ret + ">"
-		}
-		return "((" + strings.Join(ps, ", ") + ") => " + ret + ") | null"
-	}
-	return "any"
-}
-
-// jsStructTS is the object type of a struct value: its exported fields,
-// named as encoding/json names them; in an argument, each may be left out.
-func (pe *pkgEmitter) jsStructTS(st *types.Struct, in bool, seen map[types.Type]bool) string {
-	opt := ""
-	if in {
-		opt = "?"
-	}
-	var props []string
-	for i := 0; i < st.NumFields(); i++ {
-		f := st.Field(i)
-		name := jsFieldName(st.Tag(i))
-		if name == "-" {
-			continue
-		}
-		if promotes(f) && name == "" {
-			ft := f.Type()
-			if p, ok := ft.Underlying().(*types.Pointer); ok {
-				ft = types.Unalias(p.Elem())
-			}
-			// A struct embedding itself (type Node struct { *Node }) adds
-			// no fields at the recursion, as in encoding/json.
-			sub := seen
-			if _, ok := ft.(*types.Named); ok {
-				if seen[ft] {
-					continue
-				}
-				sub = map[types.Type]bool{ft: true}
-				for k := range seen {
-					sub[k] = true
-				}
-			}
-			if inner := pe.jsStructTS(ft.Underlying().(*types.Struct), in, sub); inner != "{}" {
-				props = append(props, strings.TrimSuffix(strings.TrimPrefix(inner, "{ "), " }"))
-			}
-			continue
-		}
-		if !f.Exported() {
-			continue
-		}
-		if name == "" {
-			name = f.Name()
-		}
-		key := name
-		if !isJSIdent(key) {
-			key = jsStringLit(name)
-		}
-		props = append(props, key+opt+": "+pe.jsTS(f.Type(), in, seen))
-	}
-	if len(props) == 0 {
-		return "{}"
-	}
-	return "{ " + strings.Join(props, "; ") + " }"
-}
-
-// orNull is " | null" for a parameter (in), which may be null.
-func orNull(in bool) string {
-	if in {
-		return " | null"
-	}
-	return ""
 }
 
 // jsFieldName is the name of a struct field with the given tag in
@@ -1153,18 +841,4 @@ func jsFieldName(tag string) string {
 	}
 	name, _, _ := strings.Cut(v, ",")
 	return name
-}
-
-// isJSIdent reports whether s can be written unquoted as a property name.
-func isJSIdent(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i, c := range s {
-		if c == '_' || c == '$' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || i > 0 && '0' <= c && c <= '9' {
-			continue
-		}
-		return false
-	}
-	return true
 }

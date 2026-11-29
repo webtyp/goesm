@@ -1,3 +1,5 @@
+//go:build integration && !wasm
+
 package test
 
 import (
@@ -9,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goesm-dev/goesm/internal/build"
+	"webtyp.com/goesm/internal/build"
 )
 
 // TestStdlibStatus reports how far each standard library package (with its

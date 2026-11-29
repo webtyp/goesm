@@ -19,7 +19,7 @@ import (
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
 
-	"github.com/goesm-dev/goesm/internal/natives"
+	"webtyp.com/goesm/internal/natives"
 )
 
 // Diagnostic is a lowering diagnostic at an original .go position. These are
@@ -213,10 +213,6 @@ type Program struct {
 	// not among them (RegexpJS).
 	regexpPatterns map[string]string
 	regexpGo       bool
-	// jsonV2 is set when the program has methods of json v2's own
-	// interfaces (JSONv2).
-	jsonV2     bool
-	jsonV2Once sync.Once
 	// httpDialers is set when the program may give a net/http.Transport a
 	// dialer of its own (HTTPDialers).
 	httpDialers     bool

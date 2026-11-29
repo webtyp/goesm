@@ -33,10 +33,10 @@ type Outer2 struct {
 	N int
 }
 
-//goesm:import "./lib.ts" stringify
+//goesm:import "./lib.js" stringify
 func stringify(v any) string
 
-//goesm:import "./lib.ts" keys
+//goesm:import "./lib.js" keys
 func ownKeys(m map[string]int) string
 
 //goesm:import "node:path" basename
@@ -48,34 +48,34 @@ func basename(p string) string
 //goesm:import "node:path" extname
 func extname(p string) string { panic("goesm:import") }
 
-//goesm:import "./lib.ts" later
+//goesm:import "./lib.js" later
 func laterNotAwaited(ms int, v string) string
 
-//goesm:import "./lib.ts" rejectLater
+//goesm:import "./lib.js" rejectLater
 func rejectNotAwaited() error
 
-//goesm:import "./lib.ts" throwValue
+//goesm:import "./lib.js" throwValue
 func throwValue(v any) error
 
-//goesm:import "./lib.ts" greet
+//goesm:import "./lib.js" greet
 func greet(name string) string
 
-//goesm:import "./lib.ts" sum
+//goesm:import "./lib.js" sum
 func sum(xs []float64) float64
 
-//goesm:import "./lib.ts" describe
+//goesm:import "./lib.js" describe
 func describe(item *Item) string
 
-//goesm:import "./lib.ts" makeItems
+//goesm:import "./lib.js" makeItems
 func makeItems(n int) []Item
 
-//goesm:import "./lib.ts" parsePrice
+//goesm:import "./lib.js" parsePrice
 func parsePrice(s string) (float64, error)
 
-//goesm:import "./lib.ts" mustBePositive
+//goesm:import "./lib.js" mustBePositive
 func mustBePositive(n int) error
 
-//goesm:import "./lib.ts" nullable
+//goesm:import "./lib.js" nullable
 func nullable(n *int) *string
 
 // Opt has fields JavaScript leaves null or out.
@@ -84,40 +84,40 @@ type Opt struct {
 	N    *float64 `json:"n"`
 }
 
-//goesm:import "./lib.ts" optional
+//goesm:import "./lib.js" optional
 func optional(on bool) Opt
 
-//goesm:import "./lib.ts" later await
+//goesm:import "./lib.js" later await
 func later(ms int, v string) string
 
-//goesm:import "./lib.ts" rejectLater await
+//goesm:import "./lib.js" rejectLater await
 func rejectLater() (string, error)
 
-//goesm:import "./lib.ts" mapStrings
+//goesm:import "./lib.js" mapStrings
 func mapStrings(xs []string, f func(s string, i int) string) []string
 
-//goesm:import "./lib.ts" join
+//goesm:import "./lib.js" join
 func join(sep string, parts ...any) string
 
-//goesm:import "./lib.ts" bytes
+//goesm:import "./lib.js" bytes
 func bytes(n int) []byte
 
-//goesm:import "./lib.ts" byteSum
+//goesm:import "./lib.js" byteSum
 func byteSum(b []byte) int
 
-//goesm:import "./lib.ts" big
+//goesm:import "./lib.js" big
 func big(x int64) int64
 
-//goesm:import "./lib.ts" divmod
+//goesm:import "./lib.js" divmod
 func divmod(a, b int) (int, int)
 
-//goesm:import "./lib.ts" counts
+//goesm:import "./lib.js" counts
 func counts(words []string) map[string]int
 
-//goesm:import "./lib.ts" decode
+//goesm:import "./lib.js" decode
 func decode(s string) any
 
-//goesm:import "./lib.ts"
+//goesm:import "./lib.js"
 func shout(s string) string
 
 //goesm:import "./plain.mjs" twice
@@ -125,10 +125,10 @@ func twice(f func() int) int
 
 // A time.Time is a Date.
 //
-//goesm:import "./lib.ts" nextDay
+//goesm:import "./lib.js" nextDay
 func nextDay(t time.Time) time.Time
 
-//goesm:import "./lib.ts" isoDates
+//goesm:import "./lib.js" isoDates
 func isoDates(ts []time.Time, at map[string]*time.Time) string
 
 // An embedded time.Time is a field named Time.
@@ -137,16 +137,16 @@ type stamped struct {
 	Name string
 }
 
-//goesm:import "./lib.ts" restamp
+//goesm:import "./lib.js" restamp
 func restamp(s stamped) stamped
 
-//goesm:import "./lib.ts" Counter
+//goesm:import "./lib.js" Counter
 var Counter js.Value
 
-//goesm:import "./lib.ts" VERSION
+//goesm:import "./lib.js" VERSION
 var version string
 
-//goesm:import "./lib.ts" *
+//goesm:import "./lib.js" *
 var lib js.Value
 
 func main() {
@@ -277,5 +277,5 @@ func main() {
 	parsePriceOrPanic("x")
 }
 
-//goesm:import "./lib.ts" parsePrice
+//goesm:import "./lib.js" parsePrice
 func parsePriceOrPanic(s string) float64

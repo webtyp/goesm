@@ -4,7 +4,7 @@ import (
 	"go/ast"
 	"go/types"
 
-	goesmruntime "github.com/goesm-dev/goesm/runtime"
+	goesmruntime "webtyp.com/goesm/runtime"
 )
 
 // A call of slices.Sort (also through sort.Ints and sort.Strings) whose

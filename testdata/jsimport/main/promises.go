@@ -5,19 +5,19 @@ import (
 	"fmt"
 	"syscall/js"
 
-	"github.com/goesm-dev/goesm/promise"
+	"webtyp.com/goesm/promise"
 )
 
 // The module is imported on the first call of these functions, not when
 // the program starts.
 //
-//goesm:import "./lazy.ts" * lazy
+//goesm:import "./lazy.js" * lazy
 func lazyModule() (js.Value, error)
 
-//goesm:import "./lazy.ts" twice lazy
+//goesm:import "./lazy.js" twice lazy
 func lazyTwice(n int) (int, error)
 
-//goesm:import "./lazy.ts" later lazy
+//goesm:import "./lazy.js" later lazy
 func lazyLater(s string) string
 
 // promises waits for Promises that syscall/js calls return, with

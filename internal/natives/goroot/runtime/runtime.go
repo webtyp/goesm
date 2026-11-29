@@ -3,7 +3,7 @@
 // Package runtime is goesm's replacement for the gc runtime package: the
 // exported API that the rest of the standard library and user code may use.
 // Memory management, scheduling and type metadata live in @goesm/runtime;
-// functions without a body here are implemented there (runtime/src/natives.ts).
+// functions without a body here are implemented there (runtime/src/natives.js).
 package runtime
 
 const (

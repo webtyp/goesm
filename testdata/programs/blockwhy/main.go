@@ -1,7 +1,6 @@
 // Functions that block through calls whose callees only the whole program
 // tells: interface methods, function values and function parameters.
-// goesm emit-ts -blocking explains each down to the operation that waits
-// (test/blocking_test.go checks the explanations).
+// goesm must lower each of them as a blocking function.
 package main
 
 import (

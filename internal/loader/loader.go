@@ -20,14 +20,27 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/goesm-dev/goesm/internal/natives"
 	"golang.org/x/tools/go/packages"
+	"webtyp.com/goesm/internal/natives"
 )
 
 // Target build constraints. GOOS=js GOARCH=wasm is the existing Go port that
 // matches a JS host most closely: it selects js-specific files in the
 // standard library and gives go/types the 64-bit wasm sizes.
 var TargetEnv = []string{"GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0"}
+
+// goEnviron is the environment of the go commands goesm runs: the target's,
+// and the toolchain goesm was built with. goesm's go/types and its patches of
+// the standard library (internal/natives) are those of that Go version, so
+// the go command must list the same standard library; GOTOOLCHAIN makes it
+// download that toolchain when the one installed is older.
+func goEnviron() []string {
+	env := append(os.Environ(), TargetEnv...)
+	if v := runtime.Version(); version.IsValid(v) {
+		env = append(env, "GOTOOLCHAIN="+v)
+	}
+	return env
+}
 
 // BuildTags select the standard library's portable Go implementations where
 // it has assembly ones: purego (crypto and others) and math_big_pure_go.
@@ -107,14 +120,14 @@ func load(dir, root, modcache string, overlay map[string][]byte, patterns ...str
 		}
 		overlay = all
 	}
-	goOverlay, mem := splitOverlay(overlay, modcache)
+	goOverlay, mem := splitOverlay(overlay, modcache, root)
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles |
 			packages.NeedImports | packages.NeedDeps | packages.NeedTypes |
 			packages.NeedSyntax | packages.NeedTypesInfo | packages.NeedTypesSizes |
 			packages.NeedModule,
 		Dir:        dir,
-		Env:        append(os.Environ(), TargetEnv...),
+		Env:        goEnviron(),
 		BuildFlags: []string{"-tags=" + strings.Join(BuildTags, ",")},
 		Fset:       fset,
 		ParseFile:  replacingParser(root, modcache, mem),
@@ -246,7 +259,7 @@ func patchImports(goroot string) map[string][]byte {
 func goEnv(dir string) (goroot, modcache string) {
 	cmd := exec.Command("go", "env", "GOROOT", "GOMODCACHE")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), TargetEnv...)
+	cmd.Env = goEnviron()
 	out, err := cmd.Output()
 	if err != nil {
 		return "", ""
@@ -571,6 +584,7 @@ func reachable(roots, all []*packages.Package) []*packages.Package {
 func VersionHint(dir string) string {
 	cmd := exec.Command("go", "env", "GOVERSION")
 	cmd.Dir = dir
+	cmd.Env = goEnviron()
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

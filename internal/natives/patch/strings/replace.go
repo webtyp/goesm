@@ -6,7 +6,7 @@
 
 // goesm's patch of strings' replace.go: a Replacer replaces with the
 // engine's String.prototype.replace and a RegExp of its old strings in
-// argument order (replacerOf and replaceAll in runtime/src/natives.ts)
+// argument order (replacerOf and replaceAll in runtime/src/natives.js)
 // instead of Go's trie and byte tables. An alternation tries its
 // alternatives in order at each position, which is the priority Go's
 // generic replacer gives the old strings, and the engine's global

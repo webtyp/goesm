@@ -1,6 +1,5 @@
 # Benchmarks
 
-[日本語](README.ja.md)
 
 This directory compares the JavaScript goesm generates with the other ways of running Go in a JavaScript host:
 

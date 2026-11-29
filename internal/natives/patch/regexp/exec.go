@@ -5,7 +5,7 @@
 // license that can be found in the LICENSE file.
 
 // goesm's patch of regexp's exec.go: a Regexp compiled to a RegExp
-// (regexp.go) finds matches with it (execJS in runtime/src/natives.ts),
+// (regexp.go) finds matches with it (execJS in runtime/src/natives.js),
 // except in a RuneReader or leftmost-longest. A lazyFlag is an int, a
 // Number, where Go's is a uint64, a BigInt: the engines make one at each
 // position of the input.

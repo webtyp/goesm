@@ -1,3 +1,5 @@
+//go:build integration && !wasm
+
 package test
 
 import (
@@ -6,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goesm-dev/goesm/internal/build"
+	"webtyp.com/goesm/internal/build"
 )
 
 // A host that embeds Go in another file (gosfc for Vue SFCs) hands goesm a
@@ -35,9 +37,6 @@ func TestOverlayPackageWithLineDirectives(t *testing.T) {
 	for _, m := range l.Mods {
 		if m.Path == "example.com/app/web/_gen/widget" {
 			found = true
-			if !strings.Contains(string(m.Map), "Widget.vue") {
-				t.Errorf("source map does not point at the host file: %s", m.Map)
-			}
 		}
 	}
 	if !found {

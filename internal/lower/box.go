@@ -147,9 +147,7 @@ func (pe *pkgEmitter) emitBoxes(w *writer, name string, named *types.Named) {
 			cw := newWriter(pe.tab)
 			cw.ln("class %s {", b.name)
 			cw.indent++
-			cw.ln("declare t: $rt.Type;")
-			cw.ln("declare v: any;")
-			cw.ln("constructor(t: $rt.Type, v: any) { this.t = t; this.v = v; }")
+			cw.ln("constructor(t, v) { this.t = t; this.v = v; }")
 			cw.indent--
 			cw.ln("}")
 			pe.classes.append(cw)

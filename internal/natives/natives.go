@@ -18,7 +18,7 @@
 //
 // Functions declared without a body in a replacement, like the standard
 // library's own assembly and linkname declarations, are implemented by the
-// TypeScript runtime (runtime/src/natives.ts, see runtime.NativeName).
+// TypeScript runtime (runtime/src/natives.js, see runtime.NativeName).
 package natives
 
 import (
@@ -216,11 +216,11 @@ var overrides = map[string]bool{
 	"math/bits.Mul32": true,
 	"math/bits.Div32": true,
 	"math/bits.Rem32": true,
-	// The inner loops of multi-precision multiplication (see natives.ts).
+	// The inner loops of multi-precision multiplication (see natives.js).
 	"math/big.mulAddVWW_g":                     true,
 	"math/big.addMulVVWW_g":                    true,
 	"crypto/internal/fips140/bigmod.addMulVVW": true,
-	// Keccak-f[1600] on uint64 lanes, on 32-bit halves (see natives.ts).
+	// Keccak-f[1600] on uint64 lanes, on 32-bit halves (see natives.js).
 	"crypto/internal/fips140/sha3.keccakF1600Generic": true,
 	// ML-DSA's field arithmetic: uint64 products of uint32s.
 	"crypto/internal/fips140/mldsa.fieldReduceOnce":       true,
@@ -231,7 +231,7 @@ var overrides = map[string]bool{
 
 	"slices.overlaps": true, // compares element addresses
 
-	// iter.Pull's coroutines switch by resolving Promises (see natives.ts);
+	// iter.Pull's coroutines switch by resolving Promises (see natives.js);
 	// the Go bodies (patch/iter) only tell the blocking analysis that
 	// coroswitch blocks.
 	"iter.newcoro":    true,
@@ -282,7 +282,7 @@ var overrides = map[string]bool{
 // functions, with channel operations that panic if they would block, so
 // their callers do not become async. syscall.fsCall waits on a buffered
 // channel for the callback of a JavaScript fs call, which goesm's fs
-// (runtime/src/natives.ts) invokes before returning.
+// (runtime/src/natives.js) invokes before returning.
 var syncFuncs = map[string]bool{
 	"syscall.fsCall": true,
 }

@@ -1,3 +1,5 @@
+//go:build integration && !wasm
+
 package test
 
 import (
@@ -7,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goesm-dev/goesm/internal/build"
+	"webtyp.com/goesm/internal/build"
 )
 
 // TestMain points goesm's module cache at a directory of its own for the
@@ -53,8 +55,8 @@ func lowerCompared(t *testing.T, dir string, overlay map[string][]byte, pattern 
 	}
 	for i, c := range cached.Mods {
 		f := fresh.Mods[i]
-		if c.Path != f.Path || c.TS != f.TS || string(c.Map) != string(f.Map) || c.Native != f.Native {
-			t.Errorf("module %s from the cache differs from lowering it: %s", c.Path, firstDiff(f.TS, c.TS))
+		if c.Path != f.Path || c.JS != f.JS || c.Native != f.Native {
+			t.Errorf("module %s from the cache differs from lowering it: %s", c.Path, firstDiff(f.JS, c.JS))
 		}
 	}
 	if strings.Join(cached.Warnings, "\n") != strings.Join(fresh.Warnings, "\n") {
@@ -132,7 +134,7 @@ func Sorted(xs []int) []int {
 	sortTS := func(l *build.Lowered) string {
 		for _, m := range l.Mods {
 			if m.Path == "sort" {
-				return m.TS
+				return m.JS
 			}
 		}
 		t.Fatal("no module for sort")
@@ -187,7 +189,7 @@ func Greeting() string {
 		l := lowerCompared(t, dir, nil, ".")
 		for _, m := range l.Mods {
 			if m.Path == "example.com/files" {
-				return m.TS + string(m.Map)
+				return m.JS
 			}
 		}
 		t.Fatal("no module for example.com/files")
@@ -198,10 +200,5 @@ func Greeting() string {
 	second := lowered()
 	if first == second || !strings.Contains(second, "goodbye") {
 		t.Errorf("the module did not follow the embedded file")
-	}
-	write("Host.vue", "<template>two</template>")
-	third := lowered()
-	if second == third || !strings.Contains(third, "two") {
-		t.Errorf("the module's source map did not follow the //line host file")
 	}
 }

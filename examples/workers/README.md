@@ -1,6 +1,5 @@
 # workers
 
-[日本語](README.ja.md)
 
 Goroutines and channels. `SumSquares` feeds a pool of worker goroutines through a channel and collects results with `sync.WaitGroup`; `Count` increments a counter from 8 goroutines under a `sync.Mutex`.
 

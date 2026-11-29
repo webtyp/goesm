@@ -11,6 +11,8 @@ import "unicode/utf8"
 // the input, and decoding took time quadratic in its length. This scans b
 // as indexNeedEscapeInString scans the string, rune by rune, stopping at
 // the same characters (utf8.DecodeRune decodes as range does).
+//
+//lint:ignore U1000 goesm puts this file into protobuf through its overlay (internal/natives); protobuf calls it, goesm does not.
 func indexNeedEscapeInBytes(b []byte) int {
 	for i := 0; i < len(b); {
 		if c := b[i]; c < utf8.RuneSelf {

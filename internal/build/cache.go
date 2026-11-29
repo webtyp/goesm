@@ -20,8 +20,8 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/goesm-dev/goesm/internal/lower"
-	"github.com/goesm-dev/goesm/internal/natives"
+	"webtyp.com/goesm/internal/lower"
+	"webtyp.com/goesm/internal/natives"
 )
 
 // The module cache keeps the TypeScript module goesm lowered for each

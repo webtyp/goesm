@@ -5,7 +5,7 @@ import (
 	"go/types"
 	"strings"
 
-	goesmruntime "github.com/goesm-dev/goesm/runtime"
+	goesmruntime "webtyp.com/goesm/runtime"
 )
 
 // //go:linkname between Go packages.
