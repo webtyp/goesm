@@ -26,7 +26,7 @@
 - **Solo JS estándar:** nada de TypeScript ni de herramientas de npm. La salida es un módulo ES sin minificar; minifica `sitec` con `tdewolff/minify`.
 - **Es tooling de servidor:** la stdlib de Go es legítima aquí. No la cambies por `webtyp/fmt`, `webtyp/time` ni ningún reemplazo de navegador.
 - **`runtime/src/` y `promise/`, `jscompat/` son JS que corre en el navegador:** se escriben a mano y se prueban ejecutando programas en `node` (`test/programs_test.go`).
-- **Verificación con una app real:** `veltylabs/mjosefa-cms/web/browser` se compila con `goesm build` y se compara su tamaño con la línea base del plan.
+- **Verificación con una app real:** `veltylabs/mjosefa-cms/web/browser` se compila con `goesm build -minify` y se compara el gzip del JS antes y después (skill **wasm**, «Measure what the browser downloads»).
 - **Pruebas pesadas con tope de memoria:** la suite de integración (`go test -tags integration ./...`) compila decenas de programas en paralelo y arranca `node`; el 2026-11-28 llevó a VS Code a un OOM (7 GB). Córrela así: `systemd-run --user --scope -p MemoryMax=5G go test -tags integration -p 2 -parallel 2 ./...`.
 - **Versión de Go:** `go.mod` pide Go 1.27.4: todo binario que enlace goesm usa esa stdlib o una más nueva.
-- **Sin `encoding/json` propio (D12 del master BROWSER_OUTPUT):** goesm compila el de la stdlib tal cual; no se agregan parches ni atajos para él. webtyp usa `webtyp.com/json` en el navegador y `sitec` falla si se alcanza `encoding/json`.
+- **Sin `encoding/json` propio:** goesm compila el de la stdlib tal cual; no se agregan parches ni atajos para él. webtyp usa `webtyp.com/json` en el navegador y `sitec` falla si se alcanza `encoding/json`.
